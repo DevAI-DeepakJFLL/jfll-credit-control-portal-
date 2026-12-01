@@ -14,7 +14,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 
 from backend.app.models import RubixExtractedData, GenerateDocxRequest
-from backend.app.core.parsers import PdfExtractionError, load_pdf_document
+from backend.app.core.parsers import PdfExtractionError
 from backend.app.parser import extract_bureau_pdf
 from backend.app.generator import build_crif_docx
 from backend.app.database import (
@@ -216,7 +216,6 @@ async def extract_pdf(request: Request, file: UploadFile = File(...)):
                 buffer.write(chunk)
             
         try:
-            load_pdf_document(upload_path)
             extracted = extract_bureau_pdf(upload_path)
             extracted['appraisal_date'] = datetime.now().strftime("%d/%m/%Y")
             return extracted

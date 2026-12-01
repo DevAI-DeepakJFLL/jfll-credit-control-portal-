@@ -840,5 +840,159 @@ class TestCreditControlPipeline(unittest.TestCase):
         self.assertEqual(res_enc.status_code, 400)
         self.assertIn("encrypted", res_enc.json()["detail"].lower())
 
+    def test_golden_oil_skyminder_extraction(self):
+        from backend.app.parser import parse_crif_skyminder_pdf
+
+        pdf_path = os.path.join(self.crif_dir, 'SKY34480004338270_GOLDENOILINDUSTRIESLIMITED.pdf')
+        self.assertEqual(detect_bureau_format(pdf_path), 'CRIF_SKYMINDER')
+
+        data = parse_crif_skyminder_pdf(pdf_path)
+        self.assertEqual(data['customer_name'], 'GOLDEN OIL INDUSTRIES LIMITED')
+        self.assertEqual(data['type_of_company'], 'PRIVATE LIMITED')
+        self.assertEqual(data['date_of_incorporation'], '07-09-1988')
+        self.assertEqual(data['registered_address'], '59A, Adekunle Fajuyi Way, GRA, Ikeja Lagos, Nigeria')
+        self.assertEqual(data['other_address'], '17, Town Planning Way Ilupeju Lagos')
+        self.assertTrue(data['nature_of_business'].startswith('10.41 - Manufacture of oils and fats | '))
+        self.assertIn('refined vegetable edible oil', data['nature_of_business'].lower())
+        self.assertNotIn('Branch:', data['nature_of_business'])
+        self.assertNotIn('Additional contacts:', data['nature_of_business'])
+        self.assertEqual(data['bureau_source'], 'CRIF Global SkyMinder')
+        self.assertEqual(data['crif_credit_limit'], 'NGN 250,000,000')
+        self.assertEqual(data['rubix_credit_limit_lakhs'], 0.0)
+        self.assertEqual(data['recommended_credit_days'], 30)
+        self.assertEqual(data['risk_score'], 55)
+        self.assertEqual(data['risk_grade'], 'Risk 2 (11/20)')
+        self.assertEqual(data['risk_description'], 'Low risk — No negative information; Financials in order')
+        self.assertEqual(data['court_cases_count'], 0)
+
+        # International KYC checklist assertions (zero Indian Aadhaar/PAN/GST rows for Nigeria)
+        kyc_docs = data['kyc_documents']
+        self.assertGreaterEqual(len(kyc_docs), 4)
+        for row in kyc_docs:
+            doc_lower = row['document'].lower()
+            self.assertNotIn('aadhaar', doc_lower)
+            self.assertNotIn('permanent account number', doc_lower)
+            self.assertNotIn('gst', doc_lower)
+
+        self.assertTrue(any('RC-118144' in d['document'] and 'Corporate Affairs Commission' in d['source'] for d in kyc_docs))
+        self.assertTrue(any('2522517569548' in d['document'] and '1000003176' in d['remarks'] for d in kyc_docs))
+        self.assertTrue(any('Sanctions' in d['document'] and 'Clear (OFAC/BIS/EU/UK)' in d['remarks'] for d in kyc_docs))
+        self.assertTrue(any(d['document'] == 'Incorporation Certificate & Signatory ID' and d['status'] == 'Pending Verification' for d in kyc_docs))
+
+        # extract_bureau_pdf dispatch
+        dispatched = extract_bureau_pdf(pdf_path)
+        self.assertEqual(dispatched['customer_name'], 'GOLDEN OIL INDUSTRIES LIMITED')
+        self.assertEqual(dispatched['bureau_source'], 'CRIF Global SkyMinder')
+        self.assertEqual(dispatched['crif_credit_limit'], 'NGN 250,000,000')
+
+        # DOCX generation compatibility with SkyMinder output
+        with tempfile.NamedTemporaryFile(suffix='.docx', delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            docx_payload = dict(dispatched)
+            docx_payload['credit_days'] = '30 Days'
+            docx_payload['risk_grade_score'] = f"{dispatched['risk_grade']} ({dispatched['risk_score']})"
+            docx_payload['date'] = '25/11/2026'
+            build_crif_docx(docx_payload, tmp_path)
+            generated = docx.Document(tmp_path)
+            table_text = " ".join(c.text for t in generated.tables for r in t.rows for c in r.cells)
+            self.assertIn('NGN 250,000,000', table_text)
+            self.assertIn('CRIF EVALUATION', table_text)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_single_pass_pdf_extraction_and_api_dispatch(self):
+        import pypdf
+
+        sky_pdf = os.path.join(self.crif_dir, 'SKY34480004338270_GOLDENOILINDUSTRIESLIMITED.pdf')
+        with patch('pypdf.PdfReader', wraps=pypdf.PdfReader) as mock_reader:
+            res = extract_bureau_pdf(sky_pdf)
+            self.assertEqual(mock_reader.call_count, 1)
+            self.assertEqual(res['customer_name'], 'GOLDEN OIL INDUSTRIES LIMITED')
+
+        client = TestClient(app)
+        with open(sky_pdf, 'rb') as fp:
+            pdf_bytes = fp.read()
+        with patch('pypdf.PdfReader', wraps=pypdf.PdfReader) as mock_reader:
+            api_res = client.post(
+                '/api/extract',
+                files={'file': ('SKY34480004338270_GOLDENOILINDUSTRIESLIMITED.pdf', pdf_bytes, 'application/pdf')},
+            )
+            self.assertEqual(api_res.status_code, 200)
+            self.assertEqual(mock_reader.call_count, 1)
+            payload = api_res.json()
+            self.assertEqual(payload['customer_name'], 'GOLDEN OIL INDUSTRIES LIMITED')
+            self.assertEqual(payload['crif_credit_limit'], 'NGN 250,000,000')
+            self.assertEqual(payload['bureau_source'], 'CRIF Global SkyMinder')
+
+    def test_crif_operating_address_and_parser_reexports(self):
+        import backend.app.parser as parser_facade
+
+        expected_symbols = [
+            'detect_bureau_format',
+            'extract_bureau_pdf',
+            'parse_rubix_pdf',
+            'parse_crif_bir_pdf',
+            'parse_crif_birl_pdf',
+            'parse_crif_skyminder_pdf',
+            '_normalize_date',
+            '_format_inr',
+            '_generate_kyc_checklist',
+            '_calculate_epfo_delay',
+            '_extract_birl_court_cases',
+        ]
+        for sym in expected_symbols:
+            self.assertTrue(hasattr(parser_facade, sym), f"Missing re-export: {sym}")
+
+        bir_data = parse_crif_bir_pdf(os.path.join(self.crif_dir, 'PRIMEX INDUSTRIES_BIR_15-Oct-2026.pdf'))
+        self.assertIn('Malad West', bir_data['other_address'])
+
+        birl_data = parse_crif_birl_pdf(os.path.join(self.crif_dir, 'Y & H CARGO PRIVATE LIMITED-BIRL-06-Nov-2026.pdf'))
+        self.assertIn('Kirti Nagar Industrial Area', birl_data['other_address'])
+
+    def test_company_type_and_skyminder_edge_cases(self):
+        from backend.app.core.parsers import PdfDocument
+        from backend.app.automations.credit_appraisal.parsers import (
+            is_crif_skyminder,
+            normalize_company_type,
+            parse_crif_skyminder_doc,
+        )
+
+        self.assertEqual(normalize_company_type("Private Company limited by\nshares"), "PRIVATE LIMITED")
+        self.assertEqual(normalize_company_type("Private Limited Indian Non-Government Company"), "PRIVATE LIMITED")
+        self.assertEqual(normalize_company_type("Public Company"), "Public Limited")
+        self.assertEqual(normalize_company_type("Limited Liability Partnership"), "LLP")
+        self.assertEqual(normalize_company_type("Partnership"), "Partnership")
+        self.assertEqual(normalize_company_type("Sole Proprietorship"), "Proprietorship")
+
+        synthetic = PdfDocument(
+            pages_text=[
+                "Quick Report\nOrder Number: SKY999999\nCompany Name\nACME GLOBAL LTD\n"
+                "Country/Jurisdiction\nUnited Kingdom\nLegal Form\nPublic Company\n"
+                "Registration 2010-04-05\nRegistered Address\n10 Fleet Street\nOperating Address\n-\n"
+                "CRIF Global SkyMinder Risk Indicator X\nRisk rating not possible\n"
+                "Rating\nX/20\nRisk rating not possible\n"
+                "Maximum Credit 50,000.00 GBP\n"
+                "Sanctions\nStart Date End Date Type Date Sanction\n- - Sanctions Text - OFAC match found\n"
+                "Legal Actions\nStart Date End Date Type Date Legal Action\n- - Lawsuit - Pending claim\n"
+            ],
+            full_text="",
+            metadata={},
+        )
+        synthetic.full_text = synthetic.pages_text[0]
+        self.assertTrue(is_crif_skyminder(synthetic))
+        parsed = parse_crif_skyminder_doc(synthetic)
+        self.assertEqual(parsed['customer_name'], 'ACME GLOBAL LTD')
+        self.assertEqual(parsed['type_of_company'], 'Public Limited')
+        self.assertEqual(parsed['date_of_incorporation'], '05-04-2010')
+        self.assertEqual(parsed['registered_address'], '10 Fleet Street, United Kingdom')
+        self.assertEqual(parsed['other_address'], 'N/A')
+        self.assertEqual(parsed['crif_credit_limit'], 'GBP 50,000')
+        self.assertEqual(parsed['risk_score'], 0)
+        self.assertEqual(parsed['risk_grade'], 'Risk X (X/20)')
+        self.assertEqual(parsed['court_cases_count'], 1)
+        self.assertTrue(any(d['status'] == 'Alert' for d in parsed['kyc_documents']))
+
 if __name__ == '__main__':
     unittest.main()

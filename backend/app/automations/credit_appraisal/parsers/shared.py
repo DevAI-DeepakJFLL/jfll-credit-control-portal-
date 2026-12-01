@@ -1,0 +1,160 @@
+"""Shared payload, normalization, and KYC helpers for credit bureau parsers."""
+import re
+from typing import Any, Dict, List, Optional
+
+
+def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
+    """Builds the canonical credit appraisal extraction payload with defaults."""
+    payload: Dict[str, Any] = {
+        "customer_name": "",
+        "nature_of_business": "",
+        "type_of_company": "Proprietorship",
+        "date_of_incorporation": "",
+        "registered_address": "",
+        "other_address": "N/A",
+        "rubix_credit_limit_lakhs": 0.0,
+        "crif_credit_limit": "₹ 0.00",
+        "recommended_credit_days": 30,
+        "approved_credit_days": "30 Days",
+        "risk_score": 0,
+        "risk_grade": "Rx5",
+        "risk_description": "Above Average Counterparty Risk",
+        "gst_delay_days": 0,
+        "pf_delay_days": 0,
+        "court_cases_count": 0,
+        "external_rating": "Not Found",
+        "bureau_source": "Rubix Data Sciences",
+        "salesperson": "",
+        "branch": "Mumbai Air Cargo",
+        "iata_credit_days": "21 Days",
+        "ocean_credit_days": "30 Days",
+        "customs_duty_terms": "0 Days (Advance COD)",
+        "sec_138_cheque": True,
+        "caf_signed": True,
+        "kyc_documents": [],
+        "created_by": "Credit Analyst",
+        "checked_by": "Manager - Credit Control",
+        "approved_by": "Head of Credit / Director",
+        "appraisal_date": "",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def normalize_company_type(raw_form: str) -> str:
+    """Normalizes multi-line or variant legal form strings into canonical UI enum labels."""
+    cleaned = " ".join((raw_form or "").split())
+    if not cleaned:
+        return "Proprietorship"
+    low = cleaned.lower()
+    if "limited liability partnership" in low or re.search(r"\bllp\b", low):
+        return "LLP"
+    if any(tok in low for tok in ("private limited", "private company", "pvt ltd", "pvt. ltd")):
+        return "PRIVATE LIMITED"
+    if "public limited" in low or "public company" in low:
+        return "Public Limited"
+    if "partnership" in low:
+        return "Partnership"
+    if "proprietor" in low or "sole" in low:
+        return "Proprietorship"
+    return cleaned
+
+
+def generate_kyc_checklist(
+    type_of_company: str,
+    gst_delay_days: int = 0,
+    bureau: str = "Rubix",
+    country: str = "India",
+    registry_info: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, str]]:
+    """Generates an Indian or international KYC compliance checklist based on jurisdiction."""
+    country_norm = (country or "India").strip()
+    if country_norm.lower() in ("", "india"):
+        low_type = (type_of_company or "").lower()
+        is_pvt_ltd = "private limited" in low_type
+        is_partnership = "partnership" in low_type
+
+        kyc_docs = [
+            {
+                "document": "Permanent Account Number (PAN)",
+                "status": "Available",
+                "source": f"Income Tax / {bureau}",
+                "remarks": "Active & Linked",
+            },
+            {
+                "document": "GST Registration Certificate",
+                "status": "Available",
+                "source": f"GSTN Portal / {bureau}",
+                "remarks": f"Active ({gst_delay_days} Days Delay)",
+            },
+        ]
+
+        if is_pvt_ltd:
+            kyc_docs.append({"document": "Tax Deduction Account (TAN)", "status": "Available", "source": "Income Tax Records", "remarks": "Active"})
+            kyc_docs.append({"document": "Certificate of Incorporation (COI)", "status": "Available", "source": "MCA Master Data", "remarks": "Active Compliant"})
+        elif is_partnership:
+            kyc_docs.append({"document": "Tax Deduction Account (TAN)", "status": "Available", "source": "Statutory Records", "remarks": "Active"})
+            kyc_docs.append({"document": "Certificate of Incorporation / Deed", "status": "Available", "source": "Registrar of Firms", "remarks": "Verified"})
+        else:
+            kyc_docs.append({"document": "Aadhaar Card", "status": "Available", "source": "UIDAI / Master Record", "remarks": "Proprietor Verified"})
+            kyc_docs.append({"document": "Import Export Code (IEC) / Trade License", "status": "Available", "source": "DGFT / Trade Registry", "remarks": "Active on Portal"})
+        return kyc_docs
+
+    info = registry_info or {}
+    reg_no = (info.get("reg_no") or "").strip()
+    vat_no = (info.get("vat_no") or "").strip()
+    tin_no = (info.get("tin_no") or "").strip()
+    authority = (info.get("authority") or "").strip() or bureau
+    sanctions_remark = (info.get("sanctions_remark") or "").strip() or "Clear (OFAC/BIS/EU/UK)"
+
+    kyc_docs: List[Dict[str, str]] = []
+    if reg_no:
+        kyc_docs.append({
+            "document": f"Certificate / Commercial Register ({reg_no})",
+            "status": "Available",
+            "source": authority,
+            "remarks": f"Active ({country_norm})",
+        })
+    else:
+        kyc_docs.append({
+            "document": f"Commercial / Corporate Register ({country_norm})",
+            "status": "Pending Verification",
+            "source": authority,
+            "remarks": "Verify local corporate registration",
+        })
+
+    if vat_no or tin_no:
+        if vat_no and tin_no:
+            tax_doc = f"VAT / Tax ID ({vat_no})"
+            tax_remarks = f"VAT Registered; TIN: {tin_no}"
+        elif vat_no:
+            tax_doc = f"VAT / Tax ID ({vat_no})"
+            tax_remarks = "VAT Registered"
+        else:
+            tax_doc = f"Tax Identification Number ({tin_no})"
+            tax_remarks = "TIN Verified"
+        kyc_docs.append({
+            "document": tax_doc,
+            "status": "Available",
+            "source": f"{bureau} / Tax Registry",
+            "remarks": tax_remarks,
+        })
+
+    sanctions_status = (
+        "Alert"
+        if any(tok in sanctions_remark.lower() for tok in ("alert", "match", "hit", "listed"))
+        else "Available"
+    )
+    kyc_docs.append({
+        "document": "International Sanctions Screening",
+        "status": sanctions_status,
+        "source": bureau,
+        "remarks": sanctions_remark,
+    })
+    kyc_docs.append({
+        "document": "Incorporation Certificate & Signatory ID",
+        "status": "Pending Verification",
+        "source": "Customer Submission",
+        "remarks": "Collect buyer COI & authorized signatory IDs",
+    })
+    return kyc_docs
