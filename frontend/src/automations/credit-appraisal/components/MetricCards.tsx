@@ -1,5 +1,5 @@
 import React from 'react';
-import { IndianRupee, Clock, AlertTriangle, UserCheck, Pencil } from 'lucide-react';
+import { IndianRupee, Banknote, Clock, AlertTriangle, UserCheck, Pencil } from 'lucide-react';
 import { RubixExtractedData } from '../types';
 
 interface MetricCardsProps {
@@ -8,6 +8,10 @@ interface MetricCardsProps {
 }
 
 export const MetricCards: React.FC<MetricCardsProps> = ({ data, onChange }) => {
+  const isForeignCurrency = Boolean(
+    data.crif_credit_limit && !data.crif_credit_limit.trim().startsWith('₹')
+  );
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
       
@@ -18,7 +22,7 @@ export const MetricCards: React.FC<MetricCardsProps> = ({ data, onChange }) => {
           <div className="flex items-center space-x-1.5">
             <span className="text-[10px] text-slate-400 font-medium hidden group-hover:inline-block transition">Edit</span>
             <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
-              <IndianRupee className="w-4 h-4" />
+              {isForeignCurrency ? <Banknote className="w-4 h-4" /> : <IndianRupee className="w-4 h-4" />}
             </span>
           </div>
         </div>

@@ -43,7 +43,7 @@ export const FileUpload: React.FC<FileUploadProps> = ({
           Customer Credit Assessment & Sanction Engine
         </h2>
         <p className="text-sm text-slate-500 mt-2 max-w-xl mx-auto leading-relaxed">
-          Upload any official Rubix Business Check or CRIF High Mark (BIR / BIRL) report. The engine automatically extracts company profile, statutory filings, and risk limits to prepare an executive Credit Approval Memorandum.
+          Upload any official Rubix Business Check or CRIF (BIR / BIRL / SkyMinder) report. The engine automatically extracts company profile, statutory filings, and risk limits to prepare an executive Credit Approval Memorandum.
         </p>
       </div>
 
@@ -79,10 +79,10 @@ export const FileUpload: React.FC<FileUploadProps> = ({
               <Upload className="w-7 h-7" />
             </div>
             <h3 className="font-bold text-slate-900 text-base">
-              Drop your Rubix or CRIF (BIR / BIRL) PDF here, or <span className="text-blue-600 underline font-semibold">browse files</span>
+              Drop your Rubix or CRIF (BIR / BIRL / SkyMinder) PDF here, or <span className="text-blue-600 underline font-semibold">browse files</span>
             </h3>
             <p className="text-xs text-slate-400 mt-2">
-              Supports official Rubix Business Check & CRIF High Mark BIR/BIRL reports up to 25MB
+              Supports official Rubix Business Check & CRIF (BIR / BIRL / SkyMinder) reports up to 25MB
             </p>
           </div>
         )}
