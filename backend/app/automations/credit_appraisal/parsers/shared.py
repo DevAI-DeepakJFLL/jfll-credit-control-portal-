@@ -70,9 +70,9 @@ def generate_kyc_checklist(
     """Generates an Indian or international KYC compliance checklist based on jurisdiction."""
     country_norm = (country or "India").strip()
     if country_norm.lower() in ("", "india"):
-        low_type = (type_of_company or "").lower()
-        is_pvt_ltd = "private limited" in low_type
-        is_partnership = "partnership" in low_type
+        low_type = (type_of_company or "").strip().lower()
+        is_corporate = "private limited" in low_type or "public limited" in low_type
+        is_partnership = "partnership" in low_type or low_type == "llp" or bool(re.search(r"\bllp\b", low_type))
 
         kyc_docs = [
             {
@@ -89,7 +89,7 @@ def generate_kyc_checklist(
             },
         ]
 
-        if is_pvt_ltd:
+        if is_corporate:
             kyc_docs.append({"document": "Tax Deduction Account (TAN)", "status": "Available", "source": "Income Tax Records", "remarks": "Active"})
             kyc_docs.append({"document": "Certificate of Incorporation (COI)", "status": "Available", "source": "MCA Master Data", "remarks": "Active Compliant"})
         elif is_partnership:

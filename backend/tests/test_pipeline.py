@@ -954,6 +954,7 @@ class TestCreditControlPipeline(unittest.TestCase):
     def test_company_type_and_skyminder_edge_cases(self):
         from backend.app.core.parsers import PdfDocument
         from backend.app.automations.credit_appraisal.parsers import (
+            generate_kyc_checklist,
             is_crif_skyminder,
             normalize_company_type,
             parse_crif_skyminder_doc,
@@ -965,6 +966,18 @@ class TestCreditControlPipeline(unittest.TestCase):
         self.assertEqual(normalize_company_type("Limited Liability Partnership"), "LLP")
         self.assertEqual(normalize_company_type("Partnership"), "Partnership")
         self.assertEqual(normalize_company_type("Sole Proprietorship"), "Proprietorship")
+
+        public_kyc = generate_kyc_checklist("Public Limited", bureau="CRIF")
+        public_docs = [row["document"] for row in public_kyc]
+        self.assertIn("Tax Deduction Account (TAN)", public_docs)
+        self.assertIn("Certificate of Incorporation (COI)", public_docs)
+        self.assertNotIn("Aadhaar Card", public_docs)
+
+        llp_kyc = generate_kyc_checklist("LLP", bureau="CRIF")
+        llp_docs = [row["document"] for row in llp_kyc]
+        self.assertIn("Tax Deduction Account (TAN)", llp_docs)
+        self.assertIn("Certificate of Incorporation / Deed", llp_docs)
+        self.assertNotIn("Aadhaar Card", llp_docs)
 
         synthetic = PdfDocument(
             pages_text=[
