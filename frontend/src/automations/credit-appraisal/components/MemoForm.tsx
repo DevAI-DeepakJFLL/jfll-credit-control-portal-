@@ -34,6 +34,22 @@ const CREDIT_TENOR_OPTIONS = [
   '60 Days',
 ];
 
+const STANDARD_COMPANY_TYPES = [
+  'Proprietorship',
+  'Partnership',
+  'PRIVATE LIMITED',
+  'Public Limited',
+  'LLP',
+];
+
+const STANDARD_KYC_STATUSES = [
+  'Available',
+  'Pending',
+  'Pending Verification',
+  'Waived',
+  'Alert',
+];
+
 export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, isGenerating }) => {
   const currentMode = data.commercial_mode || 'Both';
   const isAirDisabled = currentMode === 'Ocean';
@@ -154,6 +170,9 @@ export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, 
                 onChange={(e) => onChange({ type_of_company: e.target.value })}
                 className="w-full appearance-none pr-8 px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-800 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 bg-white transition cursor-pointer"
               >
+                {data.type_of_company && !STANDARD_COMPANY_TYPES.includes(data.type_of_company) && (
+                  <option value={data.type_of_company}>{data.type_of_company}</option>
+                )}
                 <option value="Proprietorship">Proprietorship</option>
                 <option value="Partnership">Partnership</option>
                 <option value="PRIVATE LIMITED">PRIVATE LIMITED</option>
@@ -422,24 +441,37 @@ export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, 
                       />
                     </td>
                     <td className="py-2 px-3">
-                      <div className="relative inline-block w-full min-w-[110px]">
+                      <div className="relative inline-block w-full min-w-[140px]">
                         <select
                           value={item.status}
                           onChange={(e) => updateKYC(idx, 'status', e.target.value)}
                           className={`w-full appearance-none pr-8 pl-2.5 py-1.5 rounded-md font-semibold text-[11px] border transition cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-blue-500 ${
                             item.status === 'Available'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : item.status === 'Pending'
+                              : item.status === 'Pending' || item.status === 'Pending Verification'
                               ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : item.status === 'Alert'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
                               : 'bg-slate-100 text-slate-600 border-slate-200'
                           }`}
                         >
+                          {item.status && !STANDARD_KYC_STATUSES.includes(item.status) && (
+                            <option value={item.status}>{item.status}</option>
+                          )}
                           <option value="Available">Available</option>
                           <option value="Pending">Pending</option>
+                          <option value="Pending Verification">Pending Verification</option>
                           <option value="Waived">Waived</option>
+                          <option value="Alert">Alert</option>
                         </select>
                         <ChevronDown className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 ${
-                          item.status === 'Available' ? 'text-emerald-600' : item.status === 'Pending' ? 'text-amber-600' : 'text-slate-400'
+                          item.status === 'Available'
+                            ? 'text-emerald-600'
+                            : item.status === 'Pending' || item.status === 'Pending Verification'
+                            ? 'text-amber-600'
+                            : item.status === 'Alert'
+                            ? 'text-rose-600'
+                            : 'text-slate-400'
                         }`} />
                       </div>
                     </td>

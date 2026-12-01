@@ -5,11 +5,13 @@ from typing import Any, Dict, Tuple
 from backend.app.core.parsers import PdfDocument, format_currency, normalize_date
 from backend.app.automations.credit_appraisal.parsers.shared import (
     build_appraisal_payload,
+    extract_legal_form,
     generate_kyc_checklist,
     normalize_company_type,
 )
 
 _RISK_INDICATOR_SCORES = {1: 90, 2: 75, 3: 55, 4: 35, 5: 15}
+_PLACEHOLDER_VALUES = {"-", "--", "n/a", "na", "none"}
 _LEGAL_UNTRACED_PHRASES = (
     "could not be traced",
     "no negative information",
@@ -23,6 +25,11 @@ _SANCTIONS_CLEAR_PHRASES = (
     "not found",
     "no negative information",
     "no match",
+)
+_SANCTIONS_UNTRACED_PHRASES = (
+    "could not be traced",
+    "not available",
+    "no information",
 )
 
 
@@ -43,6 +50,11 @@ def is_crif_skyminder(doc: PdfDocument) -> bool:
 def _first_match(pattern: str, text: str, flags: int = re.IGNORECASE) -> str:
     m = re.search(pattern, text, flags)
     return " ".join(m.group(1).split()) if m else ""
+
+
+def _clean_field(value: str) -> str:
+    cleaned = " ".join((value or "").split())
+    return "" if cleaned.lower() in _PLACEHOLDER_VALUES else cleaned
 
 
 def _extract_nature_of_business(full_text: str) -> str:
@@ -137,16 +149,19 @@ def _extract_risk_metrics(full_text: str) -> Tuple[int, str, str]:
     return risk_score, risk_grade, risk_description
 
 
-def _extract_events_and_sanctions(full_text: str) -> Tuple[int, str]:
+def _extract_events_and_sanctions(text: str) -> Tuple[int, str]:
+    # Strip trailing Legend section so explanatory legend prose never clears real hits
+    events_text = re.split(r"(?im)^\s*Legend\b", text, maxsplit=1)[0]
+
     court_cases_count = 0
     m_legal = re.search(
-        r"Legal Actions\s*(.*?)(?:Historical And Legal Events|Legal Status and Historical Events|\Z)",
-        full_text,
-        re.DOTALL | re.IGNORECASE,
+        r"Legal Actions\s*\n\s*Start Date[^\n]*\n([\s\S]*?)(?:Historical And Legal Events|Legal Status and Historical Events|FINANCIAL INFORMATION|\bLegend\b|\Z)",
+        events_text,
+        re.IGNORECASE,
     )
     if m_legal:
         legal_body = m_legal.group(1)
-        legal_low = legal_body.lower()
+        legal_low = " ".join(legal_body.lower().split())
         if not any(phrase in legal_low for phrase in _LEGAL_UNTRACED_PHRASES):
             rows = [
                 line.strip()
@@ -159,38 +174,36 @@ def _extract_events_and_sanctions(full_text: str) -> Tuple[int, str]:
 
     sanctions_remark = "Clear (OFAC/BIS/EU/UK)"
     m_sanc = re.search(
-        r"Sanctions\s*\n\s*Start Date(.*?)(?:Legal Actions|\Z)",
-        full_text,
-        re.DOTALL | re.IGNORECASE,
+        r"Sanctions\s*\n\s*Start Date[^\n]*\n([\s\S]*?)(?:Legal Actions\s*\n\s*Start Date|Legal Actions\b|Historical And Legal Events|Legal Status and Historical Events|FINANCIAL INFORMATION|\bLegend\b|\Z)",
+        events_text,
+        re.IGNORECASE,
     )
-    if not m_sanc:
-        m_sanc = re.search(
-            r"Sanctions\s*(.*?)(?:Legal Actions|\Z)",
-            full_text,
-            re.DOTALL | re.IGNORECASE,
-        )
     if m_sanc:
-        sanc_low = m_sanc.group(1).lower()
-        if not any(phrase in sanc_low for phrase in _SANCTIONS_CLEAR_PHRASES):
+        sanc_low = " ".join(m_sanc.group(1).lower().split())
+        if any(phrase in sanc_low for phrase in _SANCTIONS_CLEAR_PHRASES):
+            sanctions_remark = "Clear (OFAC/BIS/EU/UK)"
+        elif any(phrase in sanc_low for phrase in _SANCTIONS_UNTRACED_PHRASES):
+            sanctions_remark = "Pending Verification — Sanctions screening data unavailable"
+        elif sanc_low and sanc_low not in ("-", "--"):
             sanctions_remark = "Alert — Sanctions entry requires manual review"
 
     return court_cases_count, sanctions_remark
 
 
 def _extract_registry_details(full_text: str, sanctions_remark: str) -> Dict[str, str]:
-    reg_no = _first_match(r"Registration Number\s*\n?\s*([^\n]+)", full_text)
+    reg_no = _clean_field(_first_match(r"Registration Number\s*\n?\s*([^\n]+)", full_text))
     if not reg_no:
-        reg_no = _first_match(r"Commercial\s*\n?\s*Register\s*\n?\s*([^\n]+)", full_text)
+        reg_no = _clean_field(_first_match(r"Commercial\s*\n?\s*Register\s*\n?\s*([^\n]+)", full_text))
 
-    vat_no = _first_match(r"Vat Number\s*\n?\s*([^\n]+)", full_text)
+    vat_no = _clean_field(_first_match(r"Vat Number\s*\n?\s*([^\n]+)", full_text))
     if not vat_no:
-        vat_no = _first_match(r"VAT Tax\s*\n?\s*Code\s*\n?\s*([^\n]+)", full_text)
+        vat_no = _clean_field(_first_match(r"VAT Tax\s*\n?\s*Code\s*\n?\s*([^\n]+)", full_text))
 
-    tin_no = _first_match(r"\bTIN:\s*([A-Z0-9-]+)", full_text)
+    tin_no = _clean_field(_first_match(r"\bTIN:\s*([A-Z0-9-]+)", full_text))
 
-    authority = _first_match(r"Issuing authority\s*\n?\s*([^\n]+)", full_text)
+    authority = _clean_field(_first_match(r"Issuing authority\s*\n?\s*([^\n]+)", full_text))
     if not authority:
-        authority = _first_match(r"Responsible Register\s+([^\n]+)", full_text)
+        authority = _clean_field(_first_match(r"Responsible Register\s+([^\n]+)", full_text))
 
     return {
         "reg_no": reg_no,
@@ -219,14 +232,15 @@ def parse_crif_skyminder_doc(doc: PdfDocument) -> Dict[str, Any]:
         )
     customer_name = customer_name.upper()
 
-    country = _first_match(r"Country/Jurisdiction\s*\n\s*([^\n]+)", page1)
+    country = _clean_field(_first_match(r"Country/Jurisdiction\s*\n\s*([^\n]+)", page1))
 
-    raw_form = _first_match(r"Normalised Legal Form\s*\n?\s*([^\n]+)", page1)
+    raw_form = _clean_field(_first_match(r"Normalised Legal Form\s*\n?\s*([^\n]+)", page1))
     if not raw_form:
-        raw_form = _first_match(
-            r"Legal Form\s*\n?\s*(.*?)(?:\n\s*(?:Normalised Legal Form|Registration Date|Incorporation Date|Registration\b))",
+        raw_form = extract_legal_form(
+            pages_text,
             full_text,
-            flags=re.DOTALL | re.IGNORECASE,
+            label_pattern=r"Legal Form",
+            stop_pattern=r"Normalised Legal Form|Registration Date|Incorporation Date|Registration\b",
         )
     type_of_company = normalize_company_type(raw_form)
 
@@ -269,10 +283,17 @@ def parse_crif_skyminder_doc(doc: PdfDocument) -> Dict[str, Any]:
     if not other_address or other_address.upper() in ("N/A", "-"):
         other_address = "N/A"
 
+    pre_legend_pages = []
+    for page in pages_text:
+        if re.match(r"^\s*Legend\b", page, re.IGNORECASE):
+            break
+        pre_legend_pages.append(page)
+    events_text = "\n\n".join(pre_legend_pages) if pre_legend_pages else full_text
+
     nature_of_business = _extract_nature_of_business(full_text)
     crif_credit_limit = _extract_credit_limit(full_text)
     risk_score, risk_grade, risk_description = _extract_risk_metrics(full_text)
-    court_cases_count, sanctions_remark = _extract_events_and_sanctions(full_text)
+    court_cases_count, sanctions_remark = _extract_events_and_sanctions(events_text)
     registry_info = _extract_registry_details(full_text, sanctions_remark)
 
     bureau_source = "CRIF Global SkyMinder"

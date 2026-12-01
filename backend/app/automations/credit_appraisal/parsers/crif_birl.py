@@ -7,6 +7,7 @@ from backend.app.core.parsers import PdfDocument, format_inr, normalize_date
 from backend.app.core.parsers.common import MONTHS_MAP as _MONTHS
 from backend.app.automations.credit_appraisal.parsers.shared import (
     build_appraisal_payload,
+    extract_legal_form,
     generate_kyc_checklist,
     normalize_company_type,
 )
@@ -102,14 +103,13 @@ def parse_crif_birl_doc(doc: PdfDocument) -> Dict[str, Any]:
             customer_name = m_name.group(1).strip()
     customer_name = customer_name.upper()
 
-    type_of_company = "PRIVATE LIMITED"
-    m_form = re.search(
-        r"Legal Form\(s\)\s+(.*?)(?:Registration\(s\)|Registration|Company Status)",
+    raw_form = extract_legal_form(
+        pages_text,
         full_text,
-        re.DOTALL,
+        label_pattern=r"Legal Form\(s\)",
+        stop_pattern=r"Registration\(s\)|Registration\b|Company Status",
     )
-    if m_form:
-        type_of_company = normalize_company_type(m_form.group(1))
+    type_of_company = normalize_company_type(raw_form) if raw_form else "PRIVATE LIMITED"
 
     date_of_incorporation = ""
     m_date = re.search(r"Incorporation Date\s+([0-9]{2}-[A-Za-z]{3}-[0-9]{4})", full_text)

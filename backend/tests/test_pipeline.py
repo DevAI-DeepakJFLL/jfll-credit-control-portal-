@@ -1007,5 +1007,123 @@ class TestCreditControlPipeline(unittest.TestCase):
         self.assertEqual(parsed['court_cases_count'], 1)
         self.assertTrue(any(d['status'] == 'Alert' for d in parsed['kyc_documents']))
 
+    def test_skyminder_legend_bleed_untraced_sanctions_and_placeholders(self):
+        from backend.app.core.parsers import PdfDocument
+        from backend.app.automations.credit_appraisal.parsers import (
+            generate_kyc_checklist,
+            parse_crif_skyminder_doc,
+        )
+
+        # 1. Positive Sanctions + Legal Actions hit NOT cleared by trailing Page 13 Legend prose
+        hit_doc = PdfDocument(
+            pages_text=[
+                "Quick Report\nOrder Number: SKY111111\nCompany Name\nALPHA MARITIME LTD\n"
+                "Country/Jurisdiction\n-\nLegal Form\nPublic Company\nRegistration Date\nJan 10, 2015\n"
+                "Registration Number\n-\nVat Number\nN/A\nIssuing authority\n--\nTIN: None\n",
+                "RELEVANT EVENTS\nNegative Events\n"
+                "Sanctions\nStart Date End Date Type Date Sanction\n"
+                "- - Sanctions Text Nov 22, 2026 Listed on OFAC SDN sanctions list\n"
+                "Legal Actions\nStart Date End Date Type Date Legal Action\n"
+                "- - Lawsuit 2026-01-15 Active commercial claim pending\n",
+                "Legend\n10 Acceptable No negative information was found.\n"
+                "12 Low no legal actions or debt collection.\n",
+            ],
+            full_text="",
+            metadata={},
+        )
+        hit_doc.full_text = "\n\n".join(hit_doc.pages_text)
+        parsed_hit = parse_crif_skyminder_doc(hit_doc)
+        self.assertEqual(parsed_hit['court_cases_count'], 1)
+        sanctions_row = next(
+            d for d in parsed_hit['kyc_documents'] if d['document'] == 'International Sanctions Screening'
+        )
+        self.assertEqual(sanctions_row['status'], 'Alert')
+
+        # 2. Placeholder registry fields ('-', 'N/A', '--', 'None') are stripped cleanly
+        self.assertFalse(any('VAT / Tax ID' in d['document'] for d in parsed_hit['kyc_documents']))
+        self.assertFalse(any('(-)' in d['document'] for d in parsed_hit['kyc_documents']))
+        reg_row = next(d for d in parsed_hit['kyc_documents'] if 'Register' in d['document'])
+        self.assertEqual(reg_row['status'], 'Pending Verification')
+        self.assertEqual(reg_row['source'], 'CRIF Global SkyMinder')
+
+        # 3. Untraced Sanctions maps to Pending Verification (not Alert, not Available)
+        untraced_doc = PdfDocument(
+            pages_text=[
+                "Quick Report\nOrder Number: SKY222222\nCompany Name\nBETA SHIPPING LLC\n"
+                "Country/Jurisdiction\nUAE\nLegal Form\nPrivate Company\nRegistration Date\n2018-02-01\n"
+                "Sanctions\nStart Date End Date Type Date Sanction\n"
+                "- - Sanctions Text - Information on possible sanctions could not be traced.\n"
+                "Legal Actions\nStart Date End Date Type Date Legal Action\n"
+                "- - Legal Actions Text - Information on possible legal actions could not be traced.\n",
+            ],
+            full_text="",
+            metadata={},
+        )
+        untraced_doc.full_text = untraced_doc.pages_text[0]
+        parsed_untraced = parse_crif_skyminder_doc(untraced_doc)
+        self.assertEqual(parsed_untraced['court_cases_count'], 0)
+        untraced_sanctions = next(
+            d for d in parsed_untraced['kyc_documents'] if d['document'] == 'International Sanctions Screening'
+        )
+        self.assertEqual(untraced_sanctions['status'], 'Pending Verification')
+        self.assertIn('unavailable', untraced_sanctions['remarks'].lower())
+
+        # Word-boundary guard: 'without' must not trigger 'hit' -> Alert
+        without_kyc = generate_kyc_checklist(
+            "Private Limited",
+            bureau="CRIF Global SkyMinder",
+            country="UAE",
+            registry_info={"sanctions_remark": "Clear without adverse findings"},
+        )
+        without_row = next(d for d in without_kyc if d['document'] == 'International Sanctions Screening')
+        self.assertEqual(without_row['status'], 'Available')
+
+    def test_bounded_legal_form_lookahead_when_trailing_headers_missing(self):
+        from backend.app.core.parsers import PdfDocument
+        from backend.app.automations.credit_appraisal.parsers import (
+            parse_crif_bir_doc,
+            parse_crif_birl_doc,
+            parse_crif_skyminder_doc,
+        )
+
+        # Missing trailing stop labels must not slurp subsequent lines/pages containing 'llp' or 'partnership'
+        bir_doc = PdfDocument(
+            pages_text=[
+                "Business Information Report\nOMEGA FREIGHT\nLegal Form Public Limited\n"
+                "Unrelated Notes: Client works with a partnership carrier on page 1\n",
+                "Page 2 mentions Limited Liability Partnership in footnotes\n",
+            ],
+            full_text="",
+            metadata={},
+        )
+        bir_doc.full_text = "\n\n".join(bir_doc.pages_text)
+        self.assertEqual(parse_crif_bir_doc(bir_doc)['type_of_company'], 'Public Limited')
+
+        birl_doc = PdfDocument(
+            pages_text=[
+                "KEY OBSERVATIONS\nOMEGA LOGISTICS LTD\nReport Type\nBIR Report\n"
+                "Legal Form(s) Public Company\n"
+                "Appendix note mentioning Limited Liability Partnership\n",
+                "Page 2 Registered Address 10 Port Road\n",
+            ],
+            full_text="",
+            metadata={},
+        )
+        birl_doc.full_text = "\n\n".join(birl_doc.pages_text)
+        self.assertEqual(parse_crif_birl_doc(birl_doc)['type_of_company'], 'Public Limited')
+
+        sky_doc = PdfDocument(
+            pages_text=[
+                "Quick Report\nOrder Number: SKY333333\nCompany Name\nOMEGA OVERSEAS\n"
+                "Legal Form\nPublic Company\n"
+                "Unrelated note referencing Sole Proprietorship partner\n",
+                "Page 2 note mentioning Partnership\n",
+            ],
+            full_text="",
+            metadata={},
+        )
+        sky_doc.full_text = "\n\n".join(sky_doc.pages_text)
+        self.assertEqual(parse_crif_skyminder_doc(sky_doc)['type_of_company'], 'Public Limited')
+
 if __name__ == '__main__':
     unittest.main()

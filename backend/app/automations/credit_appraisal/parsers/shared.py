@@ -60,6 +60,45 @@ def normalize_company_type(raw_form: str) -> str:
     return cleaned
 
 
+def extract_legal_form(
+    pages_text: List[str],
+    full_text: str,
+    label_pattern: str,
+    stop_pattern: str,
+) -> str:
+    """Extracts a bounded legal form string from page 0, falling back to pages 0-1 only."""
+    candidates: List[str] = []
+    if pages_text:
+        candidates.append(pages_text[0])
+        if len(pages_text) > 1:
+            candidates.append("\n".join(pages_text[:2]))
+    elif full_text:
+        candidates.append(full_text)
+
+    same_line_stop = re.compile(
+        rf"{label_pattern}[ \t]+([^\n]{{1,120}}?)(?=[ \t]+(?:{stop_pattern}))",
+        re.IGNORECASE,
+    )
+    next_line_multi_stop = re.compile(
+        rf"{label_pattern}[ \t]*\n[ \t]*([^\n]{{1,120}}(?:\n(?!\s*\n)[^\n]{{1,120}})?)[ \t]*(?=\n[ \t]*(?:{stop_pattern}))",
+        re.IGNORECASE,
+    )
+    single_line = re.compile(
+        rf"{label_pattern}(?:[ \t]+|[ \t]*\n[ \t]*)([^\n]{{1,120}})",
+        re.IGNORECASE,
+    )
+
+    for text in candidates:
+        match = (
+            same_line_stop.search(text)
+            or next_line_multi_stop.search(text)
+            or single_line.search(text)
+        )
+        if match:
+            return " ".join(match.group(1).split())
+    return ""
+
+
 def generate_kyc_checklist(
     type_of_company: str,
     gst_delay_days: int = 0,
@@ -140,11 +179,13 @@ def generate_kyc_checklist(
             "remarks": tax_remarks,
         })
 
-    sanctions_status = (
-        "Alert"
-        if any(tok in sanctions_remark.lower() for tok in ("alert", "match", "hit", "listed"))
-        else "Available"
-    )
+    sanctions_low = sanctions_remark.lower()
+    if re.search(r"\b(?:alert|match|hit|listed)\b", sanctions_low):
+        sanctions_status = "Alert"
+    elif re.search(r"\b(?:pending verification|unavailable|untraced)\b", sanctions_low):
+        sanctions_status = "Pending Verification"
+    else:
+        sanctions_status = "Available"
     kyc_docs.append({
         "document": "International Sanctions Screening",
         "status": sanctions_status,

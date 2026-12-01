@@ -5,6 +5,7 @@ from typing import Any, Dict
 from backend.app.core.parsers import PdfDocument, normalize_date
 from backend.app.automations.credit_appraisal.parsers.shared import (
     build_appraisal_payload,
+    extract_legal_form,
     generate_kyc_checklist,
     normalize_company_type,
 )
@@ -43,14 +44,13 @@ def parse_crif_bir_doc(doc: PdfDocument) -> Dict[str, Any]:
             customer_name = m_name.group(1).strip()
     customer_name = customer_name.upper()
 
-    type_of_company = "Proprietorship"
-    m_form = re.search(
-        r"Legal Form\s+(.*?)(?:GST Status|IEC Code|PAN\b|Year of Establishment)",
+    raw_form = extract_legal_form(
+        pages_text,
         full_text,
-        re.IGNORECASE | re.DOTALL,
+        label_pattern=r"Legal Form",
+        stop_pattern=r"GST Status|IEC Code|PAN\b|Year of Establishment",
     )
-    if m_form:
-        type_of_company = normalize_company_type(m_form.group(1))
+    type_of_company = normalize_company_type(raw_form) if raw_form else "Proprietorship"
 
     date_of_incorporation = ""
     m_year = re.search(r"Year of Establishment\s+(\d{4})", full_text, re.IGNORECASE)
