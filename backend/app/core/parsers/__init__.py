@@ -6,11 +6,15 @@ from backend.app.core.parsers.common import (
     clean_text,
     normalize_date,
     format_inr,
+    format_currency,
     parse_currency_amount,
     clean_customer_name
 )
 
 from backend.app.core.parsers.pdf import (
+    PdfDocument,
+    PdfExtractionError,
+    load_pdf_document,
     extract_pdf_pages_text,
     extract_full_pdf_text
 )
@@ -25,8 +29,12 @@ __all__ = [
     "clean_text",
     "normalize_date",
     "format_inr",
+    "format_currency",
     "parse_currency_amount",
     "clean_customer_name",
+    "PdfDocument",
+    "PdfExtractionError",
+    "load_pdf_document",
     "extract_pdf_pages_text",
     "extract_full_pdf_text",
     "load_workbook_safe",

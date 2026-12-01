@@ -9,6 +9,7 @@ from typing import Any, Union, Optional
 RE_WHITESPACE = re.compile(r'[ \t]+')
 RE_INR = re.compile(r'(\d)(?=(\d{2})+$)')
 RE_NON_NUMERIC = re.compile(r'[^\d.-]')
+RE_MON_DAY_YEAR = re.compile(r'^([A-Za-z]{3})\s+(\d{1,2}),?\s+(\d{4})$')
 
 _MONTHS = {
     'jan': '01', 'feb': '02', 'mar': '03', 'apr': '04', 'may': '05', 'jun': '06',
@@ -30,6 +31,7 @@ def normalize_date(raw_date: Any) -> str:
     Standardizes dates from various formats to DD-MM-YYYY.
     Supports:
       - datetime / date objects
+      - Mon DD, YYYY / Mon D, YYYY (e.g. Sep 07, 1988)
       - DD-Mon-YYYY (e.g. 15-Aug-2018)
       - YYYY-MM-DD (e.g. 2018-08-15 00:00:00)
       - DD/MM/YYYY
@@ -42,6 +44,14 @@ def normalize_date(raw_date: Any) -> str:
     text = clean_text(raw_date)
     if not text:
         return ""
+
+    # Handle Mon DD, YYYY / Mon D, YYYY (e.g. Sep 07, 1988 or Nov 5, 2026)
+    m_mon_day = RE_MON_DAY_YEAR.match(text)
+    if m_mon_day:
+        mon_abbr, day_part, year_part = m_mon_day.groups()
+        mon_num = _MONTHS.get(mon_abbr.lower())
+        if mon_num:
+            return f"{day_part.zfill(2)}-{mon_num}-{year_part}"
         
     # Remove timestamp suffix if present (e.g., '2026-03-20 00:00:00')
     if ' ' in text:
@@ -55,7 +65,7 @@ def normalize_date(raw_date: Any) -> str:
     # Handle DD-Mon-YYYY (e.g. 01-Jan-2019)
     parts = text.split('-')
     if len(parts) == 3 and parts[1].lower() in _MONTHS:
-        return f"{parts[0]}-{_MONTHS[parts[1].lower()]}-{parts[2]}"
+        return f"{parts[0].zfill(2)}-{_MONTHS[parts[1].lower()]}-{parts[2]}"
         
     # Handle DD/MM/YYYY
     if '/' in text:
@@ -94,6 +104,23 @@ def format_inr(amount: Union[int, float, str]) -> str:
         return f"{sign}₹ {formatted}" if dec_part == "00" else f"{sign}₹ {formatted}.{dec_part}"
     except (ValueError, TypeError):
         return str(amount)
+
+def format_currency(amount: Union[int, float, str], currency: str = "INR") -> str:
+    """
+    Formats an amount using Indian numbering for INR/Rs/₹ or standard 3-digit grouping for ISO currencies.
+    """
+    ccy = (currency or "").strip().upper()
+    if ccy in ("", "INR", "RS", "RS.", "₹"):
+        return format_inr(amount)
+
+    val = parse_currency_amount(amount)
+    rounded = round(val, 2)
+    is_negative = rounded < 0
+    abs_val = abs(rounded)
+    sign = "-" if is_negative else ""
+    if abs_val.is_integer():
+        return f"{sign}{ccy} {abs_val:,.0f}"
+    return f"{sign}{ccy} {abs_val:,.2f}"
 
 def parse_currency_amount(val: Any) -> float:
     """

@@ -313,6 +313,9 @@ class TestCreditControlPipeline(unittest.TestCase):
                 os.remove(both_path)
 
     def test_database_audit_record(self):
+        with get_db() as conn:
+            conn.cursor().execute("DELETE FROM appraisals WHERE docx_filename = 'unit_test.docx'")
+            conn.commit()
         appraisal_id = save_appraisal(
             customer_name='UNIT TEST CORP',
             crif_credit_limit='₹ 1,00,000',
@@ -727,6 +730,115 @@ class TestCreditControlPipeline(unittest.TestCase):
         with patch.dict(os.environ, {"ENVIRONMENT": "production"}, clear=False):
             res_prod = client.get("/api/sample/some_sample.pdf")
             self.assertIn(res_prod.status_code, (403, 404))
+
+    def test_normalize_date_skyminder_and_currency_formatting(self):
+        from backend.app.core.parsers import normalize_date, format_currency
+
+        self.assertEqual(normalize_date("Sep 07, 1988"), "07-09-1988")
+        self.assertEqual(normalize_date("Nov 5, 2026"), "05-11-2026")
+        self.assertEqual(normalize_date("2026-03-20 00:00:00"), "20-03-2026")
+        self.assertEqual(normalize_date("5/3/2026"), "05-03-2026")
+
+        self.assertEqual(format_currency(250000000, "NGN"), "NGN 250,000,000")
+        self.assertEqual(format_currency(1250.5, "USD"), "USD 1,250.50")
+        self.assertEqual(format_currency(-1500, "EUR"), "-EUR 1,500")
+        self.assertEqual(format_currency("-1,500.75", "GBP"), "-GBP 1,500.75")
+        self.assertEqual(format_currency("(1,500.25)", "USD"), "-USD 1,500.25")
+        self.assertEqual(format_currency(357000, "INR"), "₹ 3,57,000")
+        self.assertEqual(format_currency(357000, ""), "₹ 3,57,000")
+        self.assertEqual(format_currency(357000, "Rs."), "₹ 3,57,000")
+        self.assertEqual(format_currency(357000, "₹"), "₹ 3,57,000")
+
+    def test_pdf_document_loader_and_boundary_errors(self):
+        import io
+        import pypdf
+        from backend.app.core.parsers import (
+            PdfDocument,
+            PdfExtractionError,
+            load_pdf_document,
+            extract_full_pdf_text,
+        )
+
+        # 1. Corrupt PDF bytes -> PdfExtractionError
+        with self.assertRaises(PdfExtractionError):
+            load_pdf_document(b"%PDF-1.4\ncorrupt body bytes without xref or trailer")
+
+        # 2. Blank / empty-text PDF -> PdfExtractionError
+        blank_writer = pypdf.PdfWriter()
+        blank_writer.add_blank_page(200, 200)
+        blank_buf = io.BytesIO()
+        blank_writer.write(blank_buf)
+        with self.assertRaises(PdfExtractionError):
+            load_pdf_document(blank_buf.getvalue())
+
+        # 3. Password-encrypted PDF -> PdfExtractionError
+        enc_writer = pypdf.PdfWriter()
+        enc_writer.add_blank_page(200, 200)
+        enc_writer.encrypt("secret123")
+        enc_buf = io.BytesIO()
+        enc_writer.write(enc_buf)
+        with self.assertRaises(PdfExtractionError):
+            load_pdf_document(enc_buf.getvalue())
+
+        # 4. Owner-only encrypted PDF (empty user password) decrypts cleanly
+        rubix_pdf = os.path.join(self.rubix_dir, "LADE EXPORTS (2).pdf")
+        owner_writer = pypdf.PdfWriter()
+        src_reader = pypdf.PdfReader(rubix_pdf)
+        owner_writer.add_page(src_reader.pages[0])
+        owner_writer.encrypt("", "owner-secret")
+        owner_buf = io.BytesIO()
+        owner_writer.write(owner_buf)
+        owner_doc = load_pdf_document(owner_buf.getvalue())
+        self.assertIn("Lade Exports", owner_doc.full_text)
+
+        # 5. Valid PDF loads single-pass PdfDocument with lazy layout & out-of-bounds guard
+        doc = load_pdf_document(rubix_pdf)
+        self.assertIsInstance(doc, PdfDocument)
+        self.assertGreater(len(doc.pages_text), 0)
+        self.assertIn("LADE EXPORTS", doc.full_text)
+        self.assertIsInstance(doc.metadata, dict)
+        self.assertEqual(doc.page_layout_text(-1), "")
+        self.assertEqual(doc.page_layout_text(9999), "")
+        self.assertIsInstance(doc.page_layout_text(0), str)
+        self.assertEqual(extract_full_pdf_text(rubix_pdf), "\n\n".join(doc.pages_text))
+
+    def test_api_extract_boundary_errors_return_400(self):
+        import io
+        import pypdf
+
+        client = TestClient(app)
+
+        # 1. Valid %PDF- magic bytes with corrupt body -> 400
+        res_corrupt = client.post(
+            "/api/extract",
+            files={"file": ("corrupt.pdf", b"%PDF-1.4\ncorrupt-body-content", "application/pdf")},
+        )
+        self.assertEqual(res_corrupt.status_code, 400)
+
+        # 2. Blank / scanned empty-text PDF -> 400
+        blank_writer = pypdf.PdfWriter()
+        blank_writer.add_blank_page(200, 200)
+        blank_buf = io.BytesIO()
+        blank_writer.write(blank_buf)
+        res_empty = client.post(
+            "/api/extract",
+            files={"file": ("empty.pdf", blank_buf.getvalue(), "application/pdf")},
+        )
+        self.assertEqual(res_empty.status_code, 400)
+        self.assertIn("no extractable text", res_empty.json()["detail"].lower())
+
+        # 3. Encrypted PDF -> 400
+        enc_writer = pypdf.PdfWriter()
+        enc_writer.add_blank_page(200, 200)
+        enc_writer.encrypt("locked-password")
+        enc_buf = io.BytesIO()
+        enc_writer.write(enc_buf)
+        res_enc = client.post(
+            "/api/extract",
+            files={"file": ("locked.pdf", enc_buf.getvalue(), "application/pdf")},
+        )
+        self.assertEqual(res_enc.status_code, 400)
+        self.assertIn("encrypted", res_enc.json()["detail"].lower())
 
 if __name__ == '__main__':
     unittest.main()
