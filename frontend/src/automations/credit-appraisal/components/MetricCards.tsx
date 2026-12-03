@@ -83,7 +83,15 @@ export const MetricCards: React.FC<MetricCardsProps> = ({ data, onChange }) => {
         </div>
         <div className="mt-1 flex items-baseline space-x-2">
           <span className="text-xl font-extrabold text-amber-600">{data.risk_grade}</span>
-          <span className="text-sm font-semibold text-slate-500">(Score: {data.risk_score}/100)</span>
+          <span className="text-sm font-semibold text-slate-500">
+            {data.risk_score === 0 && data.risk_grade?.includes('X')
+              ? '(Rating N/A)'
+              : `(Score: ${data.risk_score}/${
+                  data.bureau_source === 'CRIF Solutions (BIR)' || data.risk_description?.includes('/99')
+                    ? 99
+                    : 100
+                })`}
+          </span>
         </div>
         <div className="text-[11px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-100 truncate" title={data.risk_description}>
           {data.risk_description}

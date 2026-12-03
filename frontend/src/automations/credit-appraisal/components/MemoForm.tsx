@@ -14,6 +14,7 @@ import {
   Ship,
   Layers,
   MailCheck,
+  User,
 } from 'lucide-react';
 import { RubixExtractedData, KYCItem } from '../types';
 
@@ -218,14 +219,96 @@ export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, 
             </datalist>
           </div>
 
-          <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Registered / Business Address</label>
-            <textarea
-              rows={2}
-              value={data.registered_address}
-              onChange={(e) => onChange({ registered_address: e.target.value })}
-              className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
-            />
+          <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="registered-address" className="block text-xs font-semibold text-slate-600 mb-1">
+                Registered / Business Address
+              </label>
+              <textarea
+                id="registered-address"
+                rows={2}
+                value={data.registered_address}
+                onChange={(e) => onChange({ registered_address: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="operating-address" className="block text-xs font-semibold text-slate-600 mb-1">
+                Operating / Branch Address
+              </label>
+              <textarea
+                id="operating-address"
+                rows={2}
+                value={data.other_address || ''}
+                onChange={(e) => onChange({ other_address: e.target.value })}
+                placeholder="N/A if same as registered address"
+                className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+              />
+            </div>
+          </div>
+
+          {/* Contact Person Details Group */}
+          <div className="md:col-span-3 bg-slate-50/70 border border-slate-200/80 rounded-lg p-3.5">
+            <div className="flex items-center space-x-2 mb-3">
+              <User className="w-4 h-4 text-blue-600" />
+              <span className="text-xs font-bold text-slate-700">Contact Person Details</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              <div>
+                <label htmlFor="contact-person-name" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Contact Person Name
+                </label>
+                <input
+                  id="contact-person-name"
+                  type="text"
+                  value={data.contact_person_name || ''}
+                  onChange={(e) => onChange({ contact_person_name: e.target.value })}
+                  placeholder="e.g. Rajesh Sharma"
+                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="contact-mobile-number" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  id="contact-mobile-number"
+                  type="tel"
+                  value={data.contact_mobile || ''}
+                  onChange={(e) => onChange({ contact_mobile: e.target.value })}
+                  placeholder="e.g. +91 98200 12345"
+                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="contact-email-id" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Email ID
+                </label>
+                <input
+                  id="contact-email-id"
+                  type="email"
+                  value={data.contact_email || ''}
+                  onChange={(e) => onChange({ contact_email: e.target.value })}
+                  placeholder="e.g. accounts@company.com"
+                  aria-invalid={Boolean(
+                    data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim())
+                  )}
+                  className={`w-full px-3.5 py-2 rounded-lg border text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-1 transition ${
+                    data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim())
+                      ? 'border-amber-400 focus-visible:ring-amber-500'
+                      : 'border-slate-300 focus-visible:ring-blue-600'
+                  }`}
+                />
+                {data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim()) && (
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    Enter a valid email address (e.g. accounts@company.com)
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="md:col-span-3">

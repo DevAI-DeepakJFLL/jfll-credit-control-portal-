@@ -7,6 +7,7 @@ Gracefully no-ops in local development or if AWS credentials/bucket are absent.
 """
 import os
 import json
+import secrets
 import logging
 
 logger = logging.getLogger("s3_storage")
@@ -184,8 +185,9 @@ def reconcile_records_from_s3(conn) -> int:
                         cursor.execute('''
                             INSERT OR IGNORE INTO appraisals (
                                 customer_name, crif_credit_limit, credit_days, salesperson,
-                                type_of_company, risk_grade, docx_filename, source_pdf, access_token, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                type_of_company, risk_grade, docx_filename, source_pdf, access_token,
+                                contact_person_name, contact_mobile, contact_email, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ''', (
                             data.get("customer_name", "Unknown"),
                             data.get("crif_credit_limit", "₹ 0.00"),
@@ -195,7 +197,10 @@ def reconcile_records_from_s3(conn) -> int:
                             data.get("risk_grade", "N/A"),
                             data.get("docx_filename", expected_docx),
                             data.get("source_pdf"),
-                            data.get("access_token"),
+                            data.get("access_token") or secrets.token_urlsafe(16),
+                            data.get("contact_person_name", ""),
+                            data.get("contact_mobile", ""),
+                            data.get("contact_email", ""),
                             data.get("created_at")
                         ))
                         existing_filenames.add(expected_docx)

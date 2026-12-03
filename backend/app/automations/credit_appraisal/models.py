@@ -14,6 +14,9 @@ class BaseAppraisalData(BaseModel):
     date_of_incorporation: str
     registered_address: str
     other_address: str = "N/A"
+    contact_person_name: str = ""
+    contact_mobile: str = ""
+    contact_email: str = ""
     salesperson: str = ""
     bureau_source: Optional[str] = "Rubix Data Sciences"
     
@@ -46,7 +49,7 @@ class RubixExtractedData(BaseAppraisalData):
     rubix_credit_limit_lakhs: float = 0.0
     crif_credit_limit: str = "₹ 0.00"
     recommended_credit_days: int = 30
-    approved_credit_days: str = "30 Days"
+    approved_credit_days: str = "Air: 21 Days | Ocean: 30 Days"
     risk_score: int = 0
     risk_grade: str = "Rx5"
     risk_description: str = "Above Average Counterparty Risk"
@@ -74,3 +77,6 @@ class AppraisalRecord(BaseModel):
     risk_grade: str
     created_at: str
     docx_filename: str
+    contact_person_name: Optional[str] = ""
+    contact_mobile: Optional[str] = ""
+    contact_email: Optional[str] = ""

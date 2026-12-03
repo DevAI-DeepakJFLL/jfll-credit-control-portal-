@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import secrets
 import logging
 from contextlib import contextmanager
 
@@ -59,16 +60,34 @@ def init_db():
                 docx_filename TEXT NOT NULL UNIQUE,
                 source_pdf TEXT,
                 access_token TEXT,
+                contact_person_name TEXT DEFAULT '',
+                contact_mobile TEXT DEFAULT '',
+                contact_email TEXT DEFAULT '',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
         cursor.execute("PRAGMA table_info(appraisals)")
         columns = [row[1] for row in cursor.fetchall()]
-        if "access_token" not in columns:
-            try:
-                cursor.execute("ALTER TABLE appraisals ADD COLUMN access_token TEXT;")
-            except Exception:
-                pass
+        for col_name, col_def in (
+            ("access_token", "TEXT"),
+            ("contact_person_name", "TEXT DEFAULT ''"),
+            ("contact_mobile", "TEXT DEFAULT ''"),
+            ("contact_email", "TEXT DEFAULT ''"),
+        ):
+            if col_name not in columns:
+                try:
+                    cursor.execute(f"ALTER TABLE appraisals ADD COLUMN {col_name} {col_def};")
+                except Exception:
+                    pass
+
+        # Backfill missing download access tokens so token-only lookup always works cleanly
+        cursor.execute("SELECT id FROM appraisals WHERE access_token IS NULL OR access_token = ''")
+        missing_token_ids = [row[0] for row in cursor.fetchall()]
+        for row_id in missing_token_ids:
+            cursor.execute(
+                "UPDATE appraisals SET access_token = ? WHERE id = ?",
+                (secrets.token_urlsafe(16), row_id),
+            )
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_appraisals_customer_name ON appraisals(customer_name);')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_appraisals_salesperson ON appraisals(salesperson);')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_appraisals_created_at ON appraisals(created_at DESC);')

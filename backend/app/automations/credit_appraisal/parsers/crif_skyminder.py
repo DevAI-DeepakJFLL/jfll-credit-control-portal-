@@ -236,11 +236,13 @@ def parse_crif_skyminder_doc(doc: PdfDocument) -> Dict[str, Any]:
 
     raw_form = _clean_field(_first_match(r"Normalised Legal Form\s*\n?\s*([^\n]+)", page1))
     if not raw_form:
-        raw_form = extract_legal_form(
-            pages_text,
-            full_text,
-            label_pattern=r"Legal Form",
-            stop_pattern=r"Normalised Legal Form|Registration Date|Incorporation Date|Registration\b",
+        raw_form = _clean_field(
+            extract_legal_form(
+                pages_text,
+                full_text,
+                label_pattern=r"Legal Form",
+                stop_pattern=r"Normalised Legal Form|Registration Date|Incorporation Date|Registration\b",
+            )
         )
     type_of_company = normalize_company_type(raw_form)
 

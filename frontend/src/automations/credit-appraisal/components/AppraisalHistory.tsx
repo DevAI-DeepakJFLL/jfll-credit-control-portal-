@@ -5,6 +5,7 @@ import { apiUrl, parseJsonResponse } from '../../../config/api';
 
 export const AppraisalHistory: React.FC = () => {
   const [appraisals, setAppraisals] = useState<AppraisalRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -16,7 +17,7 @@ export const AppraisalHistory: React.FC = () => {
   // Non-blocking deferred search for buttery smooth typing
   const deferredSearch = useDeferredValue(search);
 
-  const fetchHistory = useCallback(async (searchQuery?: string) => {
+  const fetchHistory = useCallback(async (searchQuery?: string, signal?: AbortSignal) => {
     try {
       setLoading(true);
       setFetchError(null);
@@ -24,22 +25,31 @@ export const AppraisalHistory: React.FC = () => {
       const endpoint = query
         ? `/api/appraisals?search=${encodeURIComponent(query)}`
         : '/api/appraisals';
-      const res = await fetch(apiUrl(endpoint));
+      const res = await fetch(apiUrl(endpoint), { signal });
       if (!res.ok) {
         const errJson = await parseJsonResponse(res).catch(() => ({ detail: 'Failed to retrieve credit records from server' }));
         throw new Error(errJson.detail || 'Failed to retrieve credit records from server');
       }
+      const totalHeader = res.headers.get('X-Total-Count');
+      const parsedTotal = totalHeader !== null ? Number(totalHeader) : NaN;
       const data = await parseJsonResponse<AppraisalRecord[]>(res);
+      if (signal?.aborted) return;
+      setTotalRecords(Number.isFinite(parsedTotal) ? parsedTotal : null);
       setAppraisals(data);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
       setFetchError(err.message || 'Unable to connect to database');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, [deferredSearch]);
 
   useEffect(() => {
-    fetchHistory(deferredSearch);
+    const controller = new AbortController();
+    fetchHistory(deferredSearch, controller.signal);
+    return () => controller.abort();
   }, [deferredSearch, fetchHistory]);
 
   // O(N) optimized memoized filter: avoids re-evaluating query per record
@@ -161,15 +171,24 @@ export const AppraisalHistory: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">{item.created_at}</td>
                     <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <a
-                        href={apiUrl(`/api/download/${item.access_token || item.id}`)}
-                        download
-                        aria-label={`Download Credit Memo for ${item.customer_name}`}
-                        title={`Download Credit Memo (.docx) for ${item.customer_name}`}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-600 hover:text-blue-800 bg-blue-50/80 hover:bg-blue-100 border border-blue-200 hover:border-blue-300 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer group focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
-                      >
-                        <Download className="w-4 h-4 text-blue-600 group-hover:translate-y-0.5 transition-transform" />
-                      </a>
+                      {item.access_token ? (
+                        <a
+                          href={apiUrl(`/api/download/${item.access_token}`)}
+                          download
+                          aria-label={`Download Credit Memo for ${item.customer_name}`}
+                          title={`Download Credit Memo (.docx) for ${item.customer_name}`}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-600 hover:text-blue-800 bg-blue-50/80 hover:bg-blue-100 border border-blue-200 hover:border-blue-300 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer group focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
+                        >
+                          <Download className="w-4 h-4 text-blue-600 group-hover:translate-y-0.5 transition-transform" />
+                        </a>
+                      ) : (
+                        <span
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-300 bg-slate-50 border border-slate-200 cursor-not-allowed"
+                          title="Download token unavailable for this record"
+                        >
+                          <Download className="w-4 h-4" />
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -186,6 +205,11 @@ export const AppraisalHistory: React.FC = () => {
               {deferredSearch && totalItems !== appraisals.length && (
                 <span className="text-slate-400">
                   (filtered from {appraisals.length} total)
+                </span>
+              )}
+              {!deferredSearch && totalRecords !== null && totalRecords > appraisals.length && (
+                <span className="text-amber-700 font-medium">
+                  (latest {appraisals.length} of {totalRecords} total — use Search to query older memos)
                 </span>
               )}
             </div>

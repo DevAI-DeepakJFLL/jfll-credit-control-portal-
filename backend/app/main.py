@@ -12,6 +12,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from backend.app.models import RubixExtractedData, GenerateDocxRequest
 from backend.app.core.parsers import PdfExtractionError
@@ -165,6 +166,7 @@ if not is_lambda:
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Total-Count"],
     )
 
 # GZip Compression for payloads over 1KB
@@ -216,7 +218,7 @@ async def extract_pdf(request: Request, file: UploadFile = File(...)):
                 buffer.write(chunk)
             
         try:
-            extracted = extract_bureau_pdf(upload_path)
+            extracted = await run_in_threadpool(extract_bureau_pdf, upload_path)
             extracted['appraisal_date'] = datetime.now().strftime("%d/%m/%Y")
             return extracted
         except PdfExtractionError as e:
@@ -235,7 +237,7 @@ async def extract_pdf(request: Request, file: UploadFile = File(...)):
                 pass
 
 @app.post("/api/generate")
-async def generate_docx(request: Request, req: GenerateDocxRequest):
+def generate_docx(request: Request, req: GenerateDocxRequest):
     check_rate_limit(request)
     ensure_initialized()
     try:
@@ -265,7 +267,10 @@ async def generate_docx(request: Request, req: GenerateDocxRequest):
             risk_grade=req.risk_grade_score,
             docx_filename=filename,
             source_pdf=req.source_pdf,
-            access_token=access_token
+            access_token=access_token,
+            contact_person_name=req.contact_person_name,
+            contact_mobile=req.contact_mobile,
+            contact_email=req.contact_email,
         )
         
         return {
@@ -280,7 +285,8 @@ async def generate_docx(request: Request, req: GenerateDocxRequest):
         raise HTTPException(status_code=500, detail="Failed to generate CRIF memorandum document.")
 
 @app.api_route("/api/download/{identifier}", methods=["GET", "HEAD"])
-def download_docx(identifier: str):
+def download_docx(request: Request, identifier: str):
+    check_rate_limit(request)
     ensure_initialized()
     record = get_appraisal_by_token_or_id(identifier)
     if not record:
@@ -351,7 +357,8 @@ def load_sample_file(filename: str):
         raise HTTPException(status_code=500, detail="Failed to parse sample PDF")
 
 @app.get("/api/appraisals")
-def list_appraisals(response: Response, limit: int = 200, offset: int = 0, search: Optional[str] = None):
+def list_appraisals(request: Request, response: Response, limit: int = 200, offset: int = 0, search: Optional[str] = None):
+    check_rate_limit(request)
     ensure_initialized()
     total = get_appraisals_count(search=search)
     response.headers["X-Total-Count"] = str(total)

@@ -478,10 +478,9 @@ class TestCreditControlPipeline(unittest.TestCase):
         self.assertEqual(dl_res.status_code, 200)
         self.assertGreater(len(dl_res.content), 5000)
 
-        # Test backwards compatibility with numeric ID
+        # Sequential numeric ID enumeration must be rejected (token-only download)
         dl_res_id = client.get(f"/api/download/{data['appraisal_id']}")
-        self.assertEqual(dl_res_id.status_code, 200)
-        self.assertGreater(len(dl_res_id.content), 5000)
+        self.assertEqual(dl_res_id.status_code, 404)
 
     def test_api_download_not_found(self):
         client = TestClient(app)
@@ -1124,6 +1123,84 @@ class TestCreditControlPipeline(unittest.TestCase):
         )
         sky_doc.full_text = "\n\n".join(sky_doc.pages_text)
         self.assertEqual(parse_crif_skyminder_doc(sky_doc)['type_of_company'], 'Public Limited')
+
+    def test_contact_person_details_schema_and_docx(self):
+        from backend.app.automations.credit_appraisal.parsers import build_appraisal_payload
+
+        default_payload = build_appraisal_payload()
+        self.assertEqual(default_payload.get('contact_person_name'), '')
+        self.assertEqual(default_payload.get('contact_mobile'), '')
+        self.assertEqual(default_payload.get('contact_email'), '')
+        self.assertEqual(default_payload.get('approved_credit_days'), 'Air: 21 Days | Ocean: 30 Days')
+
+        req = GenerateDocxRequest(
+            customer_name="CONTACT TEST CARGO PVT LTD",
+            nature_of_business="Air & Ocean Freight",
+            type_of_company="PRIVATE LIMITED",
+            date_of_incorporation="01-01-2020",
+            crif_credit_limit="₹ 10,00,000",
+            credit_days="30 Days",
+            salesperson="Rep One",
+            registered_address="Andheri East, Mumbai",
+            other_address="Sahar Air Cargo Complex, Mumbai",
+            risk_grade_score="Rx3 (70)",
+            risk_description="Low Risk",
+            date="03/12/2026",
+            contact_person_name="Rajesh Sharma",
+            contact_mobile="+91 98200 12345",
+            contact_email="rajesh@contacttest.in",
+        )
+        self.assertEqual(req.contact_person_name, "Rajesh Sharma")
+        self.assertEqual(req.contact_mobile, "+91 98200 12345")
+        self.assertEqual(req.contact_email, "rajesh@contacttest.in")
+
+        with tempfile.NamedTemporaryFile(suffix='.docx', delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+            build_crif_docx(payload, tmp_path)
+            doc = docx.Document(tmp_path)
+            combined = " ".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+            self.assertIn("Operating Address", combined)
+            self.assertIn("Sahar Air Cargo Complex, Mumbai", combined)
+            self.assertIn("Contact Person Details", combined)
+            self.assertIn("Rajesh Sharma", combined)
+            self.assertIn("+91 98200 12345", combined)
+            self.assertIn("rajesh@contacttest.in", combined)
+            # Empty kyc_documents must not inject Indian PAN/Aadhaar defaults
+            self.assertIn("No KYC documents recorded", combined)
+            self.assertNotIn("Aadhaar Card / Proprietor ID", combined)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_skyminder_placeholder_legal_form_and_rate_limit_ip(self):
+        from backend.app.core.parsers import PdfDocument
+        from backend.app.automations.credit_appraisal.parsers import parse_crif_skyminder_doc
+        from backend.app.core.rate_limit import get_client_ip
+        from starlette.requests import Request
+
+        placeholder_doc = PdfDocument(
+            pages_text=[
+                "Quick Report\nOrder Number: SKY444444\nCompany Name\nPLACEHOLDER TEST LTD\n"
+                "Legal Form\n-\nRegistration Date\n2020-01-01\n"
+            ],
+            full_text="",
+            metadata={},
+        )
+        placeholder_doc.full_text = placeholder_doc.pages_text[0]
+        parsed = parse_crif_skyminder_doc(placeholder_doc)
+        self.assertEqual(parsed['type_of_company'], 'Proprietorship')
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/health",
+            "headers": [(b"x-forwarded-for", b"203.0.113.99, 10.0.0.5")],
+            "client": ("10.0.0.5", 12345),
+        }
+        req = Request(scope)
+        self.assertEqual(get_client_ip(req), "10.0.0.5")
 
 if __name__ == '__main__':
     unittest.main()

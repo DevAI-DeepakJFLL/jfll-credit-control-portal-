@@ -36,21 +36,29 @@ def save_appraisal(
     risk_grade: str,
     docx_filename: str,
     source_pdf: Optional[str] = None,
-    access_token: Optional[str] = None
+    access_token: Optional[str] = None,
+    contact_person_name: str = "",
+    contact_mobile: str = "",
+    contact_email: str = "",
 ) -> int:
     created_at = datetime.now().isoformat()
     if not access_token:
         access_token = secrets.token_urlsafe(16)
+    contact_person_name = (contact_person_name or "").strip()
+    contact_mobile = (contact_mobile or "").strip()
+    contact_email = (contact_email or "").strip()
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO appraisals (
                 customer_name, crif_credit_limit, credit_days, salesperson,
-                type_of_company, risk_grade, docx_filename, source_pdf, access_token, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                type_of_company, risk_grade, docx_filename, source_pdf, access_token,
+                contact_person_name, contact_mobile, contact_email, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             customer_name, crif_credit_limit, credit_days, salesperson,
-            type_of_company, risk_grade, docx_filename, source_pdf, access_token, created_at
+            type_of_company, risk_grade, docx_filename, source_pdf, access_token,
+            contact_person_name, contact_mobile, contact_email, created_at
         ))
         conn.commit()
         last_id = cursor.lastrowid or 0
@@ -69,6 +77,9 @@ def save_appraisal(
                 "docx_filename": docx_filename,
                 "source_pdf": source_pdf,
                 "access_token": access_token,
+                "contact_person_name": contact_person_name,
+                "contact_mobile": contact_mobile,
+                "contact_email": contact_email,
                 "created_at": created_at
             }
             save_appraisal_record_to_s3(record_dict)
@@ -85,7 +96,8 @@ def get_all_appraisals(limit: int = 200, offset: int = 0, search: Optional[str] 
             query_param = f"%{search.strip()}%"
             cursor.execute('''
                 SELECT id, customer_name, crif_credit_limit, credit_days, salesperson,
-                       type_of_company, risk_grade, docx_filename, source_pdf, access_token, created_at
+                       type_of_company, risk_grade, docx_filename, source_pdf, access_token,
+                       contact_person_name, contact_mobile, contact_email, created_at
                 FROM appraisals
                 WHERE customer_name LIKE ? OR salesperson LIKE ?
                 ORDER BY id DESC
@@ -94,7 +106,8 @@ def get_all_appraisals(limit: int = 200, offset: int = 0, search: Optional[str] 
         else:
             cursor.execute('''
                 SELECT id, customer_name, crif_credit_limit, credit_days, salesperson,
-                       type_of_company, risk_grade, docx_filename, source_pdf, access_token, created_at
+                       type_of_company, risk_grade, docx_filename, source_pdf, access_token,
+                       contact_person_name, contact_mobile, contact_email, created_at
                 FROM appraisals
                 ORDER BY id DESC
                 LIMIT ? OFFSET ?
@@ -103,20 +116,17 @@ def get_all_appraisals(limit: int = 200, offset: int = 0, search: Optional[str] 
         return [dict(r) for r in rows]
 
 def get_appraisal_by_id(appraisal_id: int) -> Optional[Dict[str, Any]]:
-    return get_appraisal_by_token_or_id(str(appraisal_id))
-
-def get_appraisal_by_token_or_id(identifier: str) -> Optional[Dict[str, Any]]:
     with get_db() as conn:
         cursor = conn.cursor()
-        # Look up by unguessable access_token first
-        cursor.execute('SELECT * FROM appraisals WHERE access_token = ?', (identifier,))
+        cursor.execute('SELECT * FROM appraisals WHERE id = ?', (appraisal_id,))
         row = cursor.fetchone()
-        if row:
-            return dict(row)
-        # Fallback to numeric id for backward compatibility
-        if str(identifier).isdigit():
-            cursor.execute('SELECT * FROM appraisals WHERE id = ?', (int(identifier),))
-            row = cursor.fetchone()
-            if row:
-                return dict(row)
+        return dict(row) if row else None
+
+def get_appraisal_by_token_or_id(identifier: str) -> Optional[Dict[str, Any]]:
+    if not identifier or not identifier.strip():
         return None
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM appraisals WHERE access_token = ?', (identifier.strip(),))
+        row = cursor.fetchone()
+        return dict(row) if row else None

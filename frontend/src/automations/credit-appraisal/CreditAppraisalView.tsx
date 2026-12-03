@@ -43,7 +43,14 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
       }
 
       const data: RubixExtractedData = await parseJsonResponse<RubixExtractedData>(res);
-      setExtractedData(data);
+      const normalizedData: RubixExtractedData = {
+        ...data,
+        kyc_documents: (data.kyc_documents || []).map((item, idx) => ({
+          ...item,
+          id: item.id || `kyc-${idx}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        })),
+      };
+      setExtractedData(normalizedData);
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred during extraction');
     } finally {
@@ -51,16 +58,21 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
     }
   };
 
+  const handleDataChange = useCallback((updated: Partial<RubixExtractedData>) => {
+    setExtractedData((prev) => (prev ? { ...prev, ...updated } : null));
+  }, []);
+
   const handleGenerate = useCallback(async () => {
     if (!extractedData || isGenerating) return;
     setIsGenerating(true);
     try {
-      let creditDays = `Air: ${extractedData.iata_credit_days || '15 Days'} | Ocean: ${extractedData.ocean_credit_days || '30 Days'}`;
+      let fallbackTenor = `Air: ${extractedData.iata_credit_days || '15 Days'} | Ocean: ${extractedData.ocean_credit_days || '30 Days'}`;
       if (extractedData.commercial_mode === 'Air') {
-        creditDays = extractedData.iata_credit_days || '15 Days';
+        fallbackTenor = extractedData.iata_credit_days || '15 Days';
       } else if (extractedData.commercial_mode === 'Ocean') {
-        creditDays = extractedData.ocean_credit_days || '30 Days';
+        fallbackTenor = extractedData.ocean_credit_days || '30 Days';
       }
+      const creditDays = (extractedData.approved_credit_days || '').trim() || fallbackTenor;
 
       const payload = {
         customer_name: extractedData.customer_name,
@@ -77,6 +89,9 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
         salesperson: extractedData.salesperson || 'Unassigned',
         registered_address: extractedData.registered_address,
         other_address: extractedData.other_address || 'N/A',
+        contact_person_name: (extractedData.contact_person_name || '').trim(),
+        contact_mobile: (extractedData.contact_mobile || '').trim(),
+        contact_email: (extractedData.contact_email || '').trim(),
         risk_grade_score: `${extractedData.risk_grade} (${extractedData.risk_score})`,
         risk_description: extractedData.risk_description,
         bureau_source: extractedData.bureau_source || 'Rubix Data Sciences',
@@ -228,12 +243,12 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
 
             <MetricCards
               data={extractedData}
-              onChange={(updated) => setExtractedData({ ...extractedData, ...updated })}
+              onChange={handleDataChange}
             />
 
             <MemoForm
               data={extractedData}
-              onChange={(updated) => setExtractedData({ ...extractedData, ...updated })}
+              onChange={handleDataChange}
               onGenerate={handleGenerate}
               isGenerating={isGenerating}
             />

@@ -13,6 +13,9 @@ export interface RubixExtractedData {
   date_of_incorporation: string;
   registered_address: string;
   other_address: string;
+  contact_person_name?: string;
+  contact_mobile?: string;
+  contact_email?: string;
   additional_info?: string;
   
   rubix_credit_limit_lakhs: number;
@@ -57,5 +60,8 @@ export interface AppraisalRecord {
   risk_grade: string;
   docx_filename: string;
   access_token?: string;
+  contact_person_name?: string;
+  contact_mobile?: string;
+  contact_email?: string;
   created_at: string;
 }

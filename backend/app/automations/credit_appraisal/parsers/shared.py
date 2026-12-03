@@ -3,6 +3,21 @@ import re
 from typing import Any, Dict, List, Optional
 
 
+def format_credit_days(
+    commercial_mode: str = "Both",
+    iata_credit_days: str = "21 Days",
+    ocean_credit_days: str = "30 Days",
+) -> str:
+    """Formats the display/approved credit period consistently with commercial mode."""
+    iata = (iata_credit_days or "").strip() or "15 Days"
+    ocean = (ocean_credit_days or "").strip() or "30 Days"
+    if commercial_mode == "Air":
+        return iata
+    if commercial_mode == "Ocean":
+        return ocean
+    return f"Air: {iata} | Ocean: {ocean}"
+
+
 def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
     """Builds the canonical credit appraisal extraction payload with defaults."""
     payload: Dict[str, Any] = {
@@ -12,10 +27,13 @@ def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
         "date_of_incorporation": "",
         "registered_address": "",
         "other_address": "N/A",
+        "contact_person_name": "",
+        "contact_mobile": "",
+        "contact_email": "",
         "rubix_credit_limit_lakhs": 0.0,
         "crif_credit_limit": "₹ 0.00",
         "recommended_credit_days": 30,
-        "approved_credit_days": "30 Days",
+        "approved_credit_days": "",
         "risk_score": 0,
         "risk_grade": "Rx5",
         "risk_description": "Above Average Counterparty Risk",
@@ -26,6 +44,7 @@ def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
         "bureau_source": "Rubix Data Sciences",
         "salesperson": "",
         "branch": "Mumbai Air Cargo",
+        "commercial_mode": "Both",
         "iata_credit_days": "21 Days",
         "ocean_credit_days": "30 Days",
         "customs_duty_terms": "0 Days (Advance COD)",
@@ -38,6 +57,12 @@ def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
         "appraisal_date": "",
     }
     payload.update(overrides)
+    if not payload["approved_credit_days"]:
+        payload["approved_credit_days"] = format_credit_days(
+            payload.get("commercial_mode", "Both"),
+            payload.get("iata_credit_days", "21 Days"),
+            payload.get("ocean_credit_days", "30 Days"),
+        )
     return payload
 
 

@@ -242,12 +242,25 @@ def build_crif_docx(data: Dict[str, Any], output_path: str):
     # TABLE 2: Section 1 - Customer Identity & Business Profile (includes Operating Branch)
     add_section_header("1. CUSTOMER IDENTITY & BUSINESS PROFILE")
     branch_val = (data.get('branch') or '').strip() or 'Mumbai Air Cargo'
+    reg_addr = (data.get('registered_address') or '').strip()
+    op_addr = (data.get('other_address') or '').strip()
     p_rows = [
         ("Customer Legal Name", data.get('customer_name', 'N/A'), "Company Type (Entity)", data.get('type_of_company', 'N/A')),
         ("Date of Incorporation", data.get('date_of_incorporation', 'N/A'), "Operating Branch", branch_val),
-        ("Registered Address", data.get('registered_address', 'N/A'), None, None),
-        ("Nature of Business", data.get('nature_of_business', 'N/A'), None, None)
+        ("Registered Address", reg_addr or 'N/A', None, None),
     ]
+    if op_addr and op_addr.upper() not in ("N/A", "NA", "-") and op_addr != reg_addr:
+        p_rows.append(("Operating Address", op_addr, None, None))
+    p_rows.append(("Nature of Business", data.get('nature_of_business', 'N/A'), None, None))
+    contact_parts = [
+        val for val in (
+            (data.get('contact_person_name') or '').strip(),
+            (data.get('contact_mobile') or '').strip(),
+            (data.get('contact_email') or '').strip(),
+        ) if val
+    ]
+    if contact_parts:
+        p_rows.append(("Contact Person Details", " | ".join(contact_parts), None, None))
     if data.get('additional_info'):
         p_rows.append(("Additional Information", data['additional_info'], None, None))
         
@@ -409,10 +422,12 @@ def build_crif_docx(data: Dict[str, Any], output_path: str):
     kyc_items = data.get('kyc_documents', [])
     if not kyc_items:
         kyc_items = [
-            {"document": "Permanent Account Number (PAN)", "status": "Available", "source": "Income Tax / Rubix", "remarks": "Active & Linked"},
-            {"document": "GST Registration Certificate", "status": "Available", "source": "GSTN Portal / Rubix", "remarks": "Active (0 Days Delay)"},
-            {"document": "Aadhaar Card / Proprietor ID", "status": "Available", "source": "UIDAI / Master Record", "remarks": "Proprietor Verified"},
-            {"document": "Certificate of Incorporation (COI) / IEC", "status": "Available", "source": "MCA / DGFT Portal", "remarks": "Active Compliant"}
+            {
+                "document": "No KYC documents recorded",
+                "status": "Pending Verification",
+                "source": "Manual Review",
+                "remarks": "Checklist cleared or not provided",
+            }
         ]
         
     kyc_table = doc.add_table(rows=len(kyc_items) + 1, cols=4)
