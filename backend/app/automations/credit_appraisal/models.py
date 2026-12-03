@@ -7,6 +7,11 @@ class KYCItem(BaseModel):
     source: str = "Statutory / Bureau Verified"
     remarks: str = "Active & Verified"
 
+class ContactPerson(BaseModel):
+    name: str = ""
+    mobile: str = ""
+    email: str = ""
+
 class BaseAppraisalData(BaseModel):
     customer_name: str
     nature_of_business: str
@@ -17,6 +22,7 @@ class BaseAppraisalData(BaseModel):
     contact_person_name: str = ""
     contact_mobile: str = ""
     contact_email: str = ""
+    contacts: List[ContactPerson] = Field(default_factory=list)
     salesperson: str = ""
     bureau_source: Optional[str] = "Rubix Data Sciences"
     

@@ -30,6 +30,7 @@ def build_appraisal_payload(**overrides: Any) -> Dict[str, Any]:
         "contact_person_name": "",
         "contact_mobile": "",
         "contact_email": "",
+        "contacts": [],
         "rubix_credit_limit_lakhs": 0.0,
         "crif_credit_limit": "₹ 0.00",
         "recommended_credit_days": 30,

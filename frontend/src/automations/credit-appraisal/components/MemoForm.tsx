@@ -16,7 +16,7 @@ import {
   MailCheck,
   User,
 } from 'lucide-react';
-import { RubixExtractedData, KYCItem } from '../types';
+import { RubixExtractedData, KYCItem, ContactPerson } from '../types';
 
 interface MemoFormProps {
   data: RubixExtractedData;
@@ -118,6 +118,50 @@ export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, 
       const updated = (data.kyc_documents || []).filter((_, idx) => idx !== index);
       onChange({ kyc_documents: updated });
     }
+  };
+
+  const contactsList: ContactPerson[] =
+    data.contacts && data.contacts.length > 0
+      ? data.contacts
+      : [
+          {
+            id: 'contact-0',
+            name: data.contact_person_name || '',
+            mobile: data.contact_mobile || '',
+            email: data.contact_email || '',
+          },
+        ];
+
+  const syncContacts = (nextContacts: ContactPerson[]) => {
+    const primary = nextContacts[0] || { name: '', mobile: '', email: '' };
+    onChange({
+      contacts: nextContacts,
+      contact_person_name: primary.name,
+      contact_mobile: primary.mobile,
+      contact_email: primary.email,
+    });
+  };
+
+  const addContact = () => {
+    const newContact: ContactPerson = {
+      id: `contact-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      name: '',
+      mobile: '',
+      email: '',
+    };
+    syncContacts([...contactsList, newContact]);
+  };
+
+  const updateContact = (index: number, field: keyof Omit<ContactPerson, 'id'>, value: string) => {
+    const updated = contactsList.map((contact, idx) =>
+      idx === index ? { ...contact, [field]: value } : contact
+    );
+    syncContacts(updated);
+  };
+
+  const deleteContact = (index: number) => {
+    if (contactsList.length <= 1) return;
+    syncContacts(contactsList.filter((_, idx) => idx !== index));
   };
 
   return (
@@ -250,64 +294,125 @@ export const MemoForm: React.FC<MemoFormProps> = ({ data, onChange, onGenerate, 
 
           {/* Contact Person Details Group */}
           <div className="md:col-span-3 bg-slate-50/70 border border-slate-200/80 rounded-lg p-3.5">
-            <div className="flex items-center space-x-2 mb-3">
-              <User className="w-4 h-4 text-blue-600" />
-              <span className="text-xs font-bold text-slate-700">Contact Person Details</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              <div>
-                <label htmlFor="contact-person-name" className="block text-xs font-semibold text-slate-600 mb-1">
-                  Contact Person Name
-                </label>
-                <input
-                  id="contact-person-name"
-                  type="text"
-                  value={data.contact_person_name || ''}
-                  onChange={(e) => onChange({ contact_person_name: e.target.value })}
-                  placeholder="e.g. Rajesh Sharma"
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="contact-mobile-number" className="block text-xs font-semibold text-slate-600 mb-1">
-                  Mobile Number
-                </label>
-                <input
-                  id="contact-mobile-number"
-                  type="tel"
-                  value={data.contact_mobile || ''}
-                  onChange={(e) => onChange({ contact_mobile: e.target.value })}
-                  placeholder="e.g. +91 98200 12345"
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="contact-email-id" className="block text-xs font-semibold text-slate-600 mb-1">
-                  Email ID
-                </label>
-                <input
-                  id="contact-email-id"
-                  type="email"
-                  value={data.contact_email || ''}
-                  onChange={(e) => onChange({ contact_email: e.target.value })}
-                  placeholder="e.g. accounts@company.com"
-                  aria-invalid={Boolean(
-                    data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim())
-                  )}
-                  className={`w-full px-3.5 py-2 rounded-lg border text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-1 transition ${
-                    data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim())
-                      ? 'border-amber-400 focus-visible:ring-amber-500'
-                      : 'border-slate-300 focus-visible:ring-blue-600'
-                  }`}
-                />
-                {data.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contact_email.trim()) && (
-                  <p className="text-[11px] text-amber-700 mt-1">
-                    Enter a valid email address (e.g. accounts@company.com)
-                  </p>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center space-x-2">
+                <User className="w-4 h-4 text-blue-600" />
+                <span className="text-xs font-bold text-slate-700">Contact Person Details</span>
+                {contactsList.length > 1 && (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    ({contactsList.length} contacts)
+                  </span>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={addContact}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {contactsList.map((contact, idx) => {
+                const contactKey = contact.id || `contact-row-${idx}`;
+                const emailTrimmed = (contact.email || '').trim();
+                const isInvalidEmail = Boolean(
+                  emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)
+                );
+
+                return (
+                  <div
+                    key={contactKey}
+                    className={
+                      contactsList.length > 1
+                        ? 'bg-white/80 border border-slate-200/90 rounded-lg p-3'
+                        : ''
+                    }
+                  >
+                    {contactsList.length > 1 && (
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                          Contact #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteContact(idx)}
+                          aria-label={`Remove contact ${idx + 1}`}
+                          title="Remove contact"
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                      <div>
+                        <label
+                          htmlFor={`contact-person-name-${idx}`}
+                          className="block text-xs font-semibold text-slate-600 mb-1"
+                        >
+                          Contact Person Name
+                        </label>
+                        <input
+                          id={`contact-person-name-${idx}`}
+                          type="text"
+                          value={contact.name || ''}
+                          onChange={(e) => updateContact(idx, 'name', e.target.value)}
+                          placeholder="e.g. Rajesh Sharma"
+                          className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`contact-mobile-number-${idx}`}
+                          className="block text-xs font-semibold text-slate-600 mb-1"
+                        >
+                          Mobile Number
+                        </label>
+                        <input
+                          id={`contact-mobile-number-${idx}`}
+                          type="tel"
+                          value={contact.mobile || ''}
+                          onChange={(e) => updateContact(idx, 'mobile', e.target.value)}
+                          placeholder="e.g. +91 98200 12345"
+                          className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`contact-email-id-${idx}`}
+                          className="block text-xs font-semibold text-slate-600 mb-1"
+                        >
+                          Email ID
+                        </label>
+                        <input
+                          id={`contact-email-id-${idx}`}
+                          type="email"
+                          value={contact.email || ''}
+                          onChange={(e) => updateContact(idx, 'email', e.target.value)}
+                          placeholder="e.g. accounts@company.com"
+                          aria-invalid={isInvalidEmail}
+                          className={`w-full px-3.5 py-2 rounded-lg border text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-1 transition ${
+                            isInvalidEmail
+                              ? 'border-amber-400 focus-visible:ring-amber-500'
+                              : 'border-slate-300 focus-visible:ring-blue-600'
+                          }`}
+                        />
+                        {isInvalidEmail && (
+                          <p className="text-[11px] text-amber-700 mt-1">
+                            Enter a valid email address (e.g. accounts@company.com)
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

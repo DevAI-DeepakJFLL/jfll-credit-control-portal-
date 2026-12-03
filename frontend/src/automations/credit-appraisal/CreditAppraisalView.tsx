@@ -43,8 +43,23 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
       }
 
       const data: RubixExtractedData = await parseJsonResponse<RubixExtractedData>(res);
+      const initialContacts =
+        data.contacts && data.contacts.length > 0
+          ? data.contacts.map((contact, idx) => ({
+              ...contact,
+              id: contact.id || `contact-${idx}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            }))
+          : [
+              {
+                id: `contact-0-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                name: data.contact_person_name || '',
+                mobile: data.contact_mobile || '',
+                email: data.contact_email || '',
+              },
+            ];
       const normalizedData: RubixExtractedData = {
         ...data,
+        contacts: initialContacts,
         kyc_documents: (data.kyc_documents || []).map((item, idx) => ({
           ...item,
           id: item.id || `kyc-${idx}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -74,6 +89,24 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
       }
       const creditDays = (extractedData.approved_credit_days || '').trim() || fallbackTenor;
 
+      const rawContacts =
+        extractedData.contacts && extractedData.contacts.length > 0
+          ? extractedData.contacts
+          : [
+              {
+                name: extractedData.contact_person_name || '',
+                mobile: extractedData.contact_mobile || '',
+                email: extractedData.contact_email || '',
+              },
+            ];
+      const normalizedContacts = rawContacts
+        .map((c) => ({
+          name: (c.name || '').trim(),
+          mobile: (c.mobile || '').trim(),
+          email: (c.email || '').trim(),
+        }))
+        .filter((c) => c.name !== '' || c.mobile !== '' || c.email !== '');
+
       const payload = {
         customer_name: extractedData.customer_name,
         nature_of_business: extractedData.nature_of_business,
@@ -89,9 +122,10 @@ export const CreditAppraisalView: React.FC<CreditAppraisalViewProps> = ({
         salesperson: extractedData.salesperson || 'Unassigned',
         registered_address: extractedData.registered_address,
         other_address: extractedData.other_address || 'N/A',
-        contact_person_name: (extractedData.contact_person_name || '').trim(),
-        contact_mobile: (extractedData.contact_mobile || '').trim(),
-        contact_email: (extractedData.contact_email || '').trim(),
+        contact_person_name: normalizedContacts[0]?.name || '',
+        contact_mobile: normalizedContacts[0]?.mobile || '',
+        contact_email: normalizedContacts[0]?.email || '',
+        contacts: normalizedContacts,
         risk_grade_score: `${extractedData.risk_grade} (${extractedData.risk_score})`,
         risk_description: extractedData.risk_description,
         bureau_source: extractedData.bureau_source || 'Rubix Data Sciences',

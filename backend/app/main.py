@@ -258,6 +258,16 @@ def generate_docx(request: Request, req: GenerateDocxRequest):
         # Generate unguessable download access token to prevent sequential ID enumeration
         access_token = secrets.token_urlsafe(16)
         
+        primary_name = req.contact_person_name
+        primary_mobile = req.contact_mobile
+        primary_email = req.contact_email
+        for c in req.contacts or []:
+            if any(((c.name or '').strip(), (c.mobile or '').strip(), (c.email or '').strip())):
+                primary_name = c.name
+                primary_mobile = c.mobile
+                primary_email = c.email
+                break
+
         appraisal_id = save_appraisal(
             customer_name=req.customer_name,
             crif_credit_limit=req.crif_credit_limit,
@@ -268,9 +278,9 @@ def generate_docx(request: Request, req: GenerateDocxRequest):
             docx_filename=filename,
             source_pdf=req.source_pdf,
             access_token=access_token,
-            contact_person_name=req.contact_person_name,
-            contact_mobile=req.contact_mobile,
-            contact_email=req.contact_email,
+            contact_person_name=primary_name,
+            contact_mobile=primary_mobile,
+            contact_email=primary_email,
         )
         
         return {

@@ -1131,6 +1131,7 @@ class TestCreditControlPipeline(unittest.TestCase):
         self.assertEqual(default_payload.get('contact_person_name'), '')
         self.assertEqual(default_payload.get('contact_mobile'), '')
         self.assertEqual(default_payload.get('contact_email'), '')
+        self.assertEqual(default_payload.get('contacts'), [])
         self.assertEqual(default_payload.get('approved_credit_days'), 'Air: 21 Days | Ocean: 30 Days')
 
         req = GenerateDocxRequest(
@@ -1149,10 +1150,13 @@ class TestCreditControlPipeline(unittest.TestCase):
             contact_person_name="Rajesh Sharma",
             contact_mobile="+91 98200 12345",
             contact_email="rajesh@contacttest.in",
+            contacts=[
+                {"name": "Rajesh Sharma", "mobile": "+91 98200 12345", "email": "rajesh@contacttest.in"},
+                {"name": "Anita Desai", "mobile": "+91 98201 54321", "email": "anita@contacttest.in"},
+                {"name": "", "mobile": "", "email": ""},
+            ],
         )
-        self.assertEqual(req.contact_person_name, "Rajesh Sharma")
-        self.assertEqual(req.contact_mobile, "+91 98200 12345")
-        self.assertEqual(req.contact_email, "rajesh@contacttest.in")
+        self.assertEqual(len(req.contacts), 3)
 
         with tempfile.NamedTemporaryFile(suffix='.docx', delete=False) as tmp:
             tmp_path = tmp.name
@@ -1164,15 +1168,45 @@ class TestCreditControlPipeline(unittest.TestCase):
             self.assertIn("Operating Address", combined)
             self.assertIn("Sahar Air Cargo Complex, Mumbai", combined)
             self.assertIn("Contact Person Details", combined)
-            self.assertIn("Rajesh Sharma", combined)
-            self.assertIn("+91 98200 12345", combined)
-            self.assertIn("rajesh@contacttest.in", combined)
+            self.assertIn("Rajesh Sharma | +91 98200 12345 | rajesh@contacttest.in", combined)
+            self.assertIn("Anita Desai | +91 98201 54321 | anita@contacttest.in", combined)
             # Empty kyc_documents must not inject Indian PAN/Aadhaar defaults
             self.assertIn("No KYC documents recorded", combined)
             self.assertNotIn("Aadhaar Card / Proprietor ID", combined)
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+
+        # Verify /api/generate accepts multiple contacts and stores primary contact
+        client = TestClient(app)
+        api_res = client.post(
+            "/api/generate",
+            json={
+                "customer_name": "MULTI CONTACT API CLIENT",
+                "nature_of_business": "Freight Forwarding",
+                "type_of_company": "PRIVATE LIMITED",
+                "date_of_incorporation": "01-01-2020",
+                "crif_credit_limit": "₹ 5,00,000",
+                "credit_days": "30 Days",
+                "salesperson": "Rep Two",
+                "registered_address": "Mumbai",
+                "other_address": "N/A",
+                "risk_grade_score": "Rx3 (70)",
+                "risk_description": "Low Risk",
+                "kyc_documents": [],
+                "created_by": "Analyst",
+                "checked_by": "Manager",
+                "approved_by": "Director",
+                "date": "03/12/2026",
+                "contacts": [
+                    {"name": "Primary Person", "mobile": "+91 90000 11111", "email": "primary@corp.in"},
+                    {"name": "Secondary Person", "mobile": "+91 90000 22222", "email": "secondary@corp.in"},
+                ],
+            },
+        )
+        self.assertEqual(api_res.status_code, 200)
+        records = get_all_appraisals(search="MULTI CONTACT API CLIENT")
+        self.assertTrue(any(r.get("contact_person_name") == "Primary Person" for r in records))
 
     def test_skyminder_placeholder_legal_form_and_rate_limit_ip(self):
         from backend.app.core.parsers import PdfDocument

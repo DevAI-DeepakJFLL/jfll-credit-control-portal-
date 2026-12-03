@@ -6,6 +6,13 @@ export interface KYCItem {
   remarks: string;
 }
 
+export interface ContactPerson {
+  id?: string;
+  name: string;
+  mobile: string;
+  email: string;
+}
+
 export interface RubixExtractedData {
   customer_name: string;
   nature_of_business: string;
@@ -16,6 +23,7 @@ export interface RubixExtractedData {
   contact_person_name?: string;
   contact_mobile?: string;
   contact_email?: string;
+  contacts?: ContactPerson[];
   additional_info?: string;
   
   rubix_credit_limit_lakhs: number;

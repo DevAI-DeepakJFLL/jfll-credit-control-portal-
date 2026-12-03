@@ -252,15 +252,33 @@ def build_crif_docx(data: Dict[str, Any], output_path: str):
     if op_addr and op_addr.upper() not in ("N/A", "NA", "-") and op_addr != reg_addr:
         p_rows.append(("Operating Address", op_addr, None, None))
     p_rows.append(("Nature of Business", data.get('nature_of_business', 'N/A'), None, None))
-    contact_parts = [
-        val for val in (
-            (data.get('contact_person_name') or '').strip(),
-            (data.get('contact_mobile') or '').strip(),
-            (data.get('contact_email') or '').strip(),
-        ) if val
-    ]
-    if contact_parts:
-        p_rows.append(("Contact Person Details", " | ".join(contact_parts), None, None))
+    contact_lines = []
+    for contact in data.get('contacts') or []:
+        if isinstance(contact, dict):
+            raw_parts = (contact.get('name'), contact.get('mobile'), contact.get('email'))
+        else:
+            raw_parts = (
+                getattr(contact, 'name', ''),
+                getattr(contact, 'mobile', ''),
+                getattr(contact, 'email', ''),
+            )
+        parts = [(val or '').strip() for val in raw_parts if (val or '').strip()]
+        if parts:
+            contact_lines.append(" | ".join(parts))
+
+    if not contact_lines:
+        legacy_parts = [
+            val for val in (
+                (data.get('contact_person_name') or '').strip(),
+                (data.get('contact_mobile') or '').strip(),
+                (data.get('contact_email') or '').strip(),
+            ) if val
+        ]
+        if legacy_parts:
+            contact_lines.append(" | ".join(legacy_parts))
+
+    if contact_lines:
+        p_rows.append(("Contact Person Details", "\n".join(contact_lines), None, None))
     if data.get('additional_info'):
         p_rows.append(("Additional Information", data['additional_info'], None, None))
         
